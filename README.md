@@ -67,10 +67,13 @@ MQTT, so an ONVIF proxy is the only reliable hook).
 Rendered by [`scripts/render-demo-gif.py`](scripts/render-demo-gif.py); only the frames between moves are
 interpolated.*
 
-Before the first alignment, **calibration** makes about 30 small test moves (1 to 4 minutes). It measures which way
+Before the first alignment, **calibration** makes about 30 small test moves (a few minutes, longer when pictures arrive late). It measures which way
 the motors move the picture (upside-down and "mixed" mountings are detected), how many pixels one unit moves, the
 gear slack, the smallest possible step, how repeatable the motor is and how long a move takes to show in the
-pictures. The correction loop uses those numbers and a few safety rules:
+pictures. An axis parked against an end stop is measured in the other direction. When calibration ends, fails or is
+stopped, the camera moves back to where it started and checks that against the first picture (if Frigate takes
+the camera over, it sends no move back). The correction loop
+uses those numbers and a few safety rules:
 
 - It stops as soon as the view is within the tolerance.
 - It never moves the view further than the safety limit from the saved spot.

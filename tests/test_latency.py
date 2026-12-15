@@ -73,7 +73,7 @@ async def test_a_move_that_never_shows_keeps_the_current_latency(monkeypatch):
     client = make_sim("frozen", picture_delay=60.0)
     client.motion_latency = 0.5
     job = Job(camera_id="frozen", kind="calibrate")
-    latency, frame = await calibration_module._measure_latency(client, 0.0, 0.5, job)
+    latency, frame, _ = await calibration_module._measure_latency(client, 0.0, 0.5, job)
     assert latency is None and frame is not None
     assert client.motion_latency == 0.5
     assert any(e["level"] == "warning" and "not measured" in e["text"] for e in job.log)

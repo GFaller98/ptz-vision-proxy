@@ -135,7 +135,7 @@ class AlignmentService:
                 job.update(f"Moving to preset “{preset.name}” to calibrate there…", 0.01)
                 await client.goto_preset(preset.token)
                 await wait_until_still(client, camera.settle_min_seconds, camera.settle_timeout_seconds, job.cancel_token)
-            job.update("Calibrating: the camera will make a series of small moves (1–4 minutes, depending on how fast pictures arrive)…", 0.02)
+            job.update("Calibrating: the camera will make a series of small moves (a few minutes; up to about 25 when pictures arrive several seconds late or an axis is at the end of its range)…", 0.02)
             try:
                 result = await calibrate(client, camera.settle_min_seconds, camera.settle_timeout_seconds, job,
                                          get_driver(camera.adapter_type).capabilities.min_backlash)

@@ -12,6 +12,12 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 
+# Cancel reasons that mean Frigate is taking the camera over: a job must not send any more moves.
+MANUAL_CONTROL = "manual control from Frigate"
+OTHER_PRESET = "Frigate requested another preset"
+FRIGATE_TAKES_OVER = frozenset({MANUAL_CONTROL, OTHER_PRESET})
+
+
 class JobCancelled(Exception):
     pass
 

@@ -44,7 +44,7 @@ from app.camera.onvif.soap import (
 )
 from app.camera.registry import get_client
 from app.control.calibration import Calibration
-from app.control.jobs import JobBusy, JobManager
+from app.control.jobs import MANUAL_CONTROL, OTHER_PRESET, JobBusy, JobManager
 from app.control.motion import move_by
 from app.control.service import AlignmentService
 from app.core.credentials import CredentialService
@@ -141,7 +141,7 @@ class ProxyManager:
     # -- request handling -------------------------------------------------------------------
     async def handle(self, camera: Camera, request: SoapRequest, proxy_base: str) -> Response:
         if request.operation in CANCELS_ALIGNMENT:
-            await self.jobs.cancel(camera.id, "manual control from Frigate")
+            await self.jobs.cancel(camera.id, MANUAL_CONTROL)
         if request.operation == "ContinuousMove":
             return await self._continuous_move(camera, request, proxy_base)
         if request.operation == "Stop":
@@ -184,7 +184,7 @@ class ProxyManager:
 
     async def _goto_preset(self, camera: Camera, request: SoapRequest, proxy_base: str) -> Response:
         # Stop any correction first so it cannot move the camera after the new preset command.
-        await self.jobs.cancel(camera.id, "Frigate requested another preset", wait=True, timeout=3.0)
+        await self.jobs.cancel(camera.id, OTHER_PRESET, wait=True, timeout=3.0)
         handled = await get_driver(camera.adapter_type).proxy.goto_preset(self._context(camera, proxy_base), request)
         if handled is None:
             response, camera_moved = await self.forward(camera, request, proxy_base), True

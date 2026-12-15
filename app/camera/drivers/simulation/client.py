@@ -7,7 +7,9 @@ It reproduces what makes real cameras hard:
   * presets that land somewhere slightly different each time,
   * a timestamp overlay that is fixed to the screen,
   * three lighting modes (daylight, night with lamps, night infrared),
-  * a fence with repeating bars that can fool naive matching.
+  * a fence with repeating bars that can fool naive matching,
+  * optionally: end stops inside the world (pan_limits, tilt_limits) and a picture delay that varies
+    from move to move (delay_jitter, delay_script), like a re-encoding restream.
 """
 
 import asyncio
@@ -40,13 +42,18 @@ class SimState:
     continuous_speed: float = 0.15  # units per second at velocity 1.0
     lighting: str = "day"
     picture_delay: float = 0.0  # seconds before a move shows in the pictures, like a restream; 0 = at once
-    shown: list[tuple[float, list[float]]] = field(default_factory=list)  # (time, pose) history for picture_delay
+    delay_jitter: float = 0.0  # up to this many seconds added at random to picture_delay, per move
+    delay_script: list[float] = field(default_factory=list)  # per-move picture delays, used in turn (overrides the two above)
+    pan_limits: tuple[float, float] | None = None  # end stops (units); None = only the edge of the world
+    tilt_limits: tuple[float, float] | None = None
+    shown: list[tuple[float, list[float]]] = field(default_factory=list)  # (shows from, pose) history for the delay
     pose: list[float] = field(default_factory=lambda: [0.0, 0.0])
     play: list[float] = field(default_factory=lambda: [0.0, 0.0])  # motor position inside the gear slack, 0..slack
     presets: dict[str, tuple[str, float, float]] = field(
         default_factory=lambda: {"1": ("Front", 0.0, 0.0), "2": ("Side", 0.3, -0.04), "3": ("Garage", -0.32, 0.03)}
     )
     moves: list[tuple] = field(default_factory=list)
+    delayed_moves: int = 0
     continuous: tuple[float, float, float] | None = None  # (vx, vy, started_at)
     rng: np.random.Generator | None = None
 
@@ -66,6 +73,18 @@ class SimState:
         taken = min(-motor, self.play[axis])
         self.play[axis] -= taken
         return motor + taken
+
+    @property
+    def delayed(self) -> bool:
+        return self.picture_delay > 0 or self.delay_jitter > 0 or bool(self.delay_script)
+
+    def next_delay(self) -> float:
+        if self.delay_script:
+            delay = self.delay_script[self.delayed_moves % len(self.delay_script)]
+        else:
+            delay = self.picture_delay + (self.random().uniform(0, self.delay_jitter) if self.delay_jitter > 0 else 0.0)
+        self.delayed_moves += 1
+        return float(delay)
 
     def random(self) -> np.random.Generator:
         if self.rng is None:
@@ -156,28 +175,33 @@ class SimulatorCameraClient:
         s.continuous = None
 
     def _moved(self, before: list[float]) -> None:
-        """Remember when the pose changed, so the pictures can show it picture_delay seconds later."""
+        """Remember when the pose changed, so the pictures can show it after the picture delay."""
         s = self.state
-        if s.picture_delay <= 0:
+        if not s.delayed:
             return
         if not s.shown or s.shown[-1][1] != before:
             s.shown = [(-math.inf, before)]  # the pose was set directly: the pictures show it already
-        s.shown.append((time.monotonic(), list(s.pose)))
+        # Pictures arrive in order: a move never shows before an earlier one, whatever its own delay.
+        s.shown.append((max(time.monotonic() + s.next_delay(), s.shown[-1][0]), list(s.pose)))
 
     def shown_pose(self) -> list[float]:
         """The pose the pictures show now: the real one, or an older one while a move is delayed."""
         s = self.state
-        if s.picture_delay <= 0 or not s.shown or s.shown[-1][1] != s.pose:
+        if not s.delayed or not s.shown or s.shown[-1][1] != s.pose:
             return s.pose
-        cutoff = time.monotonic() - s.picture_delay
-        index = max(i for i, (at, _) in enumerate(s.shown) if at <= cutoff)
+        now = time.monotonic()
+        index = max(i for i, (at, _) in enumerate(s.shown) if at <= now)
         del s.shown[:index]
         return s.shown[0][1]
 
     def _clamp(self, pose: list[float]) -> list[float]:
-        max_pan = (WORLD_W - VIEW_W) / 2 / self.state.ppu(0) - 0.01
-        max_tilt = (WORLD_H - VIEW_H) / 2 / self.state.ppu(1) - 0.01
-        return [float(np.clip(pose[0], -max_pan, max_pan)), float(np.clip(pose[1], -max_tilt, max_tilt))]
+        s = self.state
+        clamped = []
+        for axis, limits in enumerate((s.pan_limits, s.tilt_limits)):
+            edge = ((WORLD_W - VIEW_W) if axis == 0 else (WORLD_H - VIEW_H)) / 2 / s.ppu(axis) - 0.01
+            low, high = (max(-edge, limits[0]), min(edge, limits[1])) if limits else (-edge, edge)
+            clamped.append(float(np.clip(pose[axis], low, high)))
+        return clamped
 
     # -- images -------------------------------------------------------------------------------
     async def snapshot(self) -> np.ndarray:

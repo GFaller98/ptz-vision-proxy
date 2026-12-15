@@ -12,6 +12,9 @@ or a smeared one right after it. So a frame counts only when
 
   1. the move has been seen and has stopped, or — for moves too small to see — the camera's reaction
      time (client.motion_latency) has passed, and
+     (a caller whose move should show passes the frame from before it: then only a picture that moved
+     away from it counts, or a still one after motion_wait seconds, because the delay through a
+     re-encoder varies and a late move would otherwise read as none and the next one as double)
   2. the picture is still across consecutive frames, and
   3. it is sharp again: close to the last settled sharpness, or its sharpness has stopped improving.
 """
@@ -60,10 +63,21 @@ async def wait_until_still(
     timeout_seconds: float,
     cancel: CancelToken | None = None,
     interval: float | None = None,
+    moved_from: np.ndarray | None = None,
+    motion_wait: float | None = None,
 ) -> np.ndarray:
-    """Return the first usable frame after the camera has finished moving (or the last one at timeout)."""
+    """Return the first usable frame after the camera has finished moving (or the last one at timeout).
+
+    moved_from is the still frame from before a move that should show in the pictures. A frame then counts
+    only once the picture has moved away from it and stopped. If it has not moved after motion_wait seconds
+    (default: the whole timeout), the still frame is returned: the camera did not move (gear slack, an end
+    stop). Once motion is seen, the wait may run up to half the timeout past that moment, so a late move can
+    still settle. Without moved_from, a frame also counts once client.motion_latency has passed without motion.
+    """
     interval = POLL_INTERVAL if interval is None else interval
     latency = float(getattr(client, "motion_latency", DEFAULT_MOTION_LATENCY))
+    origin = _small(moved_from) if moved_from is not None else None
+    reaction = latency if origin is None else (timeout_seconds if motion_wait is None else motion_wait)
     baseline = getattr(client, "settled_sharpness", None)
     started = time.monotonic()
 
@@ -75,22 +89,28 @@ async def wait_until_still(
     frame = await wait(client.snapshot())
     previous = _small(frame)
     sharp_history = [sharpness(frame)]
-    saw_motion, still_frames = False, 0
+    saw_motion, still_frames = _moved_away(origin, previous), 0
     deadline = started + max(timeout_seconds, min_seconds + latency + 1.0)
+    extended = False
     while time.monotonic() < deadline:
+        if origin is not None and saw_motion and not extended:
+            # A move that shows late still has to stop and get sharp again (1-3 s after a re-encoder):
+            # give it that time from when it showed, so the frame returned is not one from mid-move.
+            deadline, extended = max(deadline, time.monotonic() + timeout_seconds / 2), True
         if interval > 0:
             await wait(asyncio.sleep(interval))
         frame = await wait(client.snapshot())
         current = _small(frame)
         shift = camera_shift(previous, current) if current.shape == previous.shape else MOVING_SHIFT_PX * 10
         previous = current
+        saw_motion = saw_motion or _moved_away(origin, current)
         sharp = sharpness(frame)
         sharp_history = (sharp_history + [sharp])[-PLATEAU_FRAMES:]
         if shift >= MOVING_SHIFT_PX:
             saw_motion, still_frames = True, 0
             continue
         still_frames = still_frames + 1 if shift < STILL_SHIFT_PX else 0
-        reacted = saw_motion or time.monotonic() - started >= latency
+        reacted = saw_motion or time.monotonic() - started >= reaction
         if still_frames < 2 or not reacted:
             continue
         plateau = len(sharp_history) == PLATEAU_FRAMES and max(sharp_history) <= min(sharp_history) * PLATEAU_SPREAD
@@ -98,6 +118,12 @@ async def wait_until_still(
             client.settled_sharpness = sharp
             return frame
     return frame
+
+
+def _moved_away(origin: np.ndarray | None, current: np.ndarray) -> bool:
+    if origin is None:
+        return False
+    return current.shape != origin.shape or camera_shift(origin, current) >= MOVING_SHIFT_PX
 
 
 async def seconds_until_motion(
