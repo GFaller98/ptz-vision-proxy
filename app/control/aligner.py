@@ -204,7 +204,11 @@ async def align(client: CameraClient, target: AlignTarget, job: Job, skip_goto: 
         for axis in range(2):
             if abs(u[axis]) < cal.min_step[axis]:
                 needed_px = abs(u[axis]) * float(np.linalg.norm(J[:, axis]))
-                u[axis] = np.sign(u[axis]) * cal.min_step[axis] if needed_px >= 0.5 * tol else 0.0
+                step_px = cal.min_step[axis] * float(np.linalg.norm(J[:, axis]))
+                # A camera that moves in whole steps cannot split one: rounding a small error up to a step only
+                # helps when the error is at least half a step, otherwise it lands further off than it was.
+                worth_it = needed_px >= 0.5 * tol and (not quantum or needed_px >= 0.5 * step_px)
+                u[axis] = np.sign(u[axis]) * cal.min_step[axis] if worth_it else 0.0
         if not np.any(u):
             break
         predicted = float(np.linalg.norm(J @ u))
@@ -214,7 +218,9 @@ async def align(client: CameraClient, target: AlignTarget, job: Job, skip_goto: 
             # The camera moves in whole steps: a smaller step would be lost, even if one step is a large move.
             for axis in range(2):
                 if u[axis] and abs(u[axis]) < quantum:
-                    u[axis] = np.sign(u[axis]) * quantum
+                    u[axis] = np.sign(u[axis]) * quantum if abs(u[axis]) >= quantum / 2 else 0.0
+            if not np.any(u):
+                break
         command = u.copy()
         allowance = 0.0  # extra px a step may land off because the slack state was unknown
         full_reversal = []  # axes whose step adds the whole slack: they measure it
@@ -313,6 +319,11 @@ async def align(client: CameraClient, target: AlignTarget, job: Job, skip_goto: 
         if _err(d) <= tol:
             return outcome(True, "aligned", f"Aligned to within {_err(d):.1f} px after {iteration} correction(s).", steps, match, frame)
 
+    if not steps:
+        # Every axis was below half of the smallest step the motor makes: any move would land further off.
+        return outcome(True, "improved",
+                       f"{_err(d):.1f} px from the saved spot, less than half of the smallest step the motor can "
+                       f"make; left as it is.", steps, match, frame)
     if _err(d) < _err(d0):
         return outcome(True, "improved",
                        f"Got to {_err(d):.1f} px from the saved spot (started at {_err(d0):.1f} px); "
