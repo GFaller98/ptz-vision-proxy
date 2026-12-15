@@ -181,6 +181,11 @@ def measure(
         med_x = float(np.median([h.dx for h in good])) * scale
         med_y = float(np.median([h.dy for h in good])) * scale
         inliers = [h for h in good if np.hypot(h.dx * scale - med_x, h.dy * scale - med_y) <= AGREE_PX]
+        if not inliers:
+            # An even split (two groups far apart) puts the median between them, so no landmark agrees with it.
+            result.reason = "landmarks disagree about where the view is"
+            result.confidence = 0.3
+            return result
         for h in inliers:
             h.agrees = True
         weights = np.array([h.score for h in inliers])

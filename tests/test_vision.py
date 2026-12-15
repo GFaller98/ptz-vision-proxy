@@ -93,3 +93,17 @@ def test_moving_leaves_are_rejected_with_a_stability_frame():
     assert leaves.badge == "red" and "moment" in leaves.reason
     for pick in lm.suggest(s1, 3, s_stable=s2):
         assert pick.stability >= 0.75
+
+
+def test_two_landmarks_that_disagree_are_reported_not_crashing(monkeypatch):
+    # Two good landmarks far apart put the median between them, so neither is an inlier.
+    from app.vision import matcher
+
+    client = sim()
+    reference = frame_at(client, 0.0, 0.0)
+    shifts = iter([(-20.0, 0.0, 0.9, 0.5), (20.0, 0.0, 0.9, 0.5)])
+    monkeypatch.setattr(matcher, "find_box", lambda *args, **kwargs: next(shifts))
+    boxes = [LandmarkBox("a", 0.2, 0.2, 0.1, 0.1), LandmarkBox("b", 0.7, 0.6, 0.1, 0.1)]
+    result = measure(reference, reference, boxes)
+    assert not result.ok
+    assert result.reason == "landmarks disagree about where the view is"
