@@ -520,9 +520,23 @@ async function openCompare(camera, initial, { onAlign } = {}) {
 }
 
 /* ---------- add camera ---------- */
+/* Per-driver hints for the add-camera form. Drivers not listed here get the generic text. */
+const DRIVER_HINTS = {
+  tplink_tapo: { user: 'Tapo app → Camera settings → Advanced → Camera Account', stream: 'stream1',
+    streamHint: 'Use the main (high-resolution) stream.' },
+  // No stream: the app cannot read these cameras' RTSP directly, so there is no default URL to fill in.
+  gwell_yoosee_a28b: { user: 'The camera\'s admin account from the Yoosee app (ONVIF does not check it)',
+    streamHint: 'ffmpeg cannot read these cameras over RTSP/TCP: prefer a go2rtc restream URL, or go2rtc\'s frame.jpeg as the snapshot URL.' },
+  gwell_yoosee_e27: { user: 'The camera\'s admin account from the Yoosee app (ONVIF does not check it)',
+    streamHint: 'Prefer a go2rtc restream of the camera (onvif2 is 640x360, onvif1 1280x720), or go2rtc\'s frame.jpeg as the snapshot URL.' },
+  xiongmai_icsee_a28b: { user: 'The camera account from the iCSee app', stream: 'cam/realmonitor?channel=0&subtype=0',
+    streamHint: 'Main stream. Both lenses come stacked in one frame; the app uses the bottom (PTZ) half.' },
+};
+
 async function renderAdd() {
   crumbs([['Cameras', '#/'], ['Add camera']]);
-  const cameras = await api('GET', '/api/cameras');
+  const [cameras, drivers] = await Promise.all([api('GET', '/api/cameras'), api('GET', '/api/drivers')]);
+  const real = drivers.filter((d) => !d.simulated);
   const used = new Set(cameras.map((c) => c.proxy_port));
   let port = 2000; while (used.has(port)) port++;
   app.innerHTML = `<div class="card" style="max-width:860px;margin:0 auto">
@@ -533,15 +547,16 @@ async function renderAdd() {
       <label>Name<input name="name" placeholder="e.g. Front yard" required></label>
       <div id="real" class="stack">
         <div class="section-title">Camera control (ONVIF)</div>
+        <label>Camera type<select name="adapter_type">${real.map((d) => `<option value="${esc(d.id)}">${esc(d.label)}</option>`).join('')}</select></label>
         <div class="form-grid">
           <label>Camera IP address<input name="onvif_host" placeholder="192.168.1.20"></label>
-          <label>ONVIF port<input name="onvif_port" type="number" value="2020"><span class="hint">Tapo cameras use 2020</span></label>
-          <label>Username<input name="onvif_username" autocomplete="off"><span class="hint">Tapo app → Camera settings → Advanced → Camera Account</span></label>
+          <label>ONVIF port<input name="onvif_port" type="number" value="2020"><span class="hint" id="port-hint"></span></label>
+          <label>Username<input name="onvif_username" autocomplete="off"><span class="hint" id="user-hint"></span></label>
           <label>Password<input name="onvif_password" type="password" autocomplete="new-password"></label>
         </div>
         <div class="section-title">Camera picture</div>
         <label>RTSP stream URL<input name="stream_url" placeholder="rtsp://user:password@192.168.1.20:554/stream1">
-          <span class="hint">Use the main (high-resolution) stream. <a href="#" id="tapo-url">Fill in the Tapo default</a></span></label>
+          <span class="hint"><span id="stream-hint"></span> <a href="#" id="tapo-url">Fill in the default</a></span></label>
         <label>Snapshot URL (optional, faster)<input name="snapshot_url" placeholder="http://FRIGATE-HOST:1984/api/frame.jpeg?src=front_yard">
           <span class="hint">If Frigate's go2rtc already streams this camera, its frame URL gives pictures in a fraction of a second instead of opening the stream each time.</span></label>
       </div>
@@ -555,17 +570,31 @@ async function renderAdd() {
   const form = $('#add');
   const sim = $('#sim');
   if (sim) sim.onchange = () => { $('#real').style.display = sim.checked ? 'none' : ''; };
+  const driver = () => real.find((d) => d.id === form.adapter_type.value) || real[0];
+  let defaultPort = driver().default_onvif_port;
+  const showDriver = () => {
+    const d = driver(), hints = DRIVER_HINTS[d.id] || {};
+    if (Number(form.onvif_port.value) === defaultPort) form.onvif_port.value = d.default_onvif_port;  // keep a port the user typed
+    defaultPort = d.default_onvif_port;
+    $('#port-hint').textContent = `${d.vendor} cameras use ${d.default_onvif_port}`;
+    $('#user-hint').textContent = hints.user || 'The camera\'s ONVIF account';
+    $('#stream-hint').textContent = hints.streamHint || 'Use the main (high-resolution) stream.';
+    $('#tapo-url').style.display = hints.stream ? '' : 'none';
+  };
+  form.adapter_type.onchange = showDriver;
+  showDriver();
   const payload = () => {
     const data = Object.fromEntries(new FormData(form));
-    data.onvif_port = Number(data.onvif_port || 2020); data.proxy_port = Number(data.proxy_port);
-    data.adapter_type = sim && sim.checked ? 'simulation' : 'onvif';
+    data.onvif_port = Number(data.onvif_port || defaultPort); data.proxy_port = Number(data.proxy_port);
+    if (sim && sim.checked) data.adapter_type = 'simulation';
     return data;
   };
   $('#tapo-url').onclick = (e) => {
     e.preventDefault();
     const d = payload();
     if (!d.onvif_host || !d.onvif_username || !d.onvif_password) { toast('Fill in IP address, username and password first', 'warning'); return; }
-    form.stream_url.value = `rtsp://${encodeURIComponent(d.onvif_username)}:${encodeURIComponent(d.onvif_password)}@${d.onvif_host}:554/stream1`;
+    const path = (DRIVER_HINTS[driver().id] || {}).stream || 'stream1';
+    form.stream_url.value = `rtsp://${encodeURIComponent(d.onvif_username)}:${encodeURIComponent(d.onvif_password)}@${d.onvif_host}:554/${path}`;
   };
   $('#test').onclick = () => act($('#test'), async () => {
     $('#test').innerHTML = 'Testing…';
@@ -678,15 +707,18 @@ async function renderCamera(cameraId) {
     $('#cam-name').textContent = camera.name;
     $('#cam-chips').innerHTML = `${camera.adapter_type === 'simulation' ? '<span class="chip blue">Simulated</span>' : `<span class="chip">${esc(camera.onvif_host)}:${camera.onvif_port}</span>`}`;
     const cal = camera.calibration;
-    const connected = camera.presets_total > 0;
+    const virtual = camera.presets_mode === 'virtual';  // the camera keeps no presets: they are saved in this app
+    const connected = virtual ? Object.keys(camera.capabilities || {}).length > 0 : camera.presets_total > 0;
     const anyReady = camera.presets_ready > 0;
     const presetOptions = camera.presets.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
     $('#steps').innerHTML = `
       ${camera.adapter_type === 'simulation' ? simulationCard() : ''}
       <div class="step ${connected ? 'done' : 'todo'}"><div class="num">${connected ? '✓' : '1'}</div><div class="body">
-        <div class="row spread"><h2>Connection</h2><button class="small" data-act="discover">Reload presets</button></div>
-        ${connected ? `<p class="muted">Connected · ${camera.presets_total} preset(s) on the camera.</p>`
-          : `<p>No presets loaded yet. Make sure the presets exist in the Tapo app, then press <em>Reload presets</em>.</p>`}
+        <div class="row spread"><h2>Connection</h2><button class="small" data-act="discover">${virtual ? 'Check connection' : 'Reload presets'}</button></div>
+        ${virtual ? (connected ? `<p class="muted">Connected · ${esc(camera.driver_label)}. This camera keeps no presets; they are saved in this app.</p>`
+          : `<p>Not connected yet. Check the camera's address, then press <em>Check connection</em>.</p>`)
+          : connected ? `<p class="muted">Connected · ${camera.presets_total} preset(s) on the camera.</p>`
+          : `<p>No presets loaded yet. Make sure the presets exist in the camera's app, then press <em>Reload presets</em>.</p>`}
         ${camera.capabilities && camera.capabilities.relative_move === false ? '<div class="callout warn">The camera does not advertise RelativeMove, which corrections need.</div>' : ''}
       </div></div>
 
@@ -706,6 +738,8 @@ async function renderCamera(cameraId) {
         <h2>Presets</h2>
         <p class="muted">For each preset, save the exact view once. The app then corrects the camera onto it whenever the preset is called.</p>
         ${camera.presets.map(presetRow).join('') || '<p class="muted">No presets yet.</p>'}
+        ${virtual ? `<div class="row" style="margin-top:.6rem"><button class="small primary" data-act="save-preset">${icon('plus')}Save current view as preset</button>
+          <span class="hint">Point the camera with Frigate's PTZ controls first. Moves are open loop, so presets are reached roughly and then fine-aligned.</span></div>` : ''}
       </div></div>
 
       <div class="step ${camera.proxy_running ? '' : 'todo'}"><div class="num">4</div><div class="body">
@@ -739,6 +773,7 @@ async function renderCamera(cameraId) {
         <div><dt>Gear slack</dt><dd>${s.backlash_px[0]} / ${s.backlash_px[1]} px</dd></div>
         <div><dt>Smallest step</dt><dd>${s.min_step_px[0]} / ${s.min_step_px[1]} px</dd></div>
         <div><dt>Repeatability</dt><dd>${s.repeatability_px[0]} / ${s.repeatability_px[1]} px</dd></div>
+        ${s.motion_latency_s != null ? `<div><dt>Motion latency</dt><dd>${s.motion_latency_s} s</dd></div>` : ''}
         <div><dt>Calibrated</dt><dd>${ago(s.calibrated_at)}</dd></div>
       </dl>
       <p class="hint">Pairs of values are pan / tilt. ${notes.join(' ')}</p>
@@ -758,6 +793,8 @@ async function renderCamera(cameraId) {
         ${p.suggested_references ? `<span class="chip yellow">${p.suggested_references} suggested view(s) to review</span>` : ''}
         ${p.alignment_enabled ? '' : '<span class="chip">alignment off</span>'}</div>${result}</div>
       <div class="row"><button class="small" data-act="align" data-id="${p.id}" ${p.setup === 'needs_reference' ? 'disabled' : ''}>Go + align</button>
+      ${p.kind === 'virtual' ? `<button class="small" data-act="rename-preset" data-id="${p.id}" data-name="${esc(p.name)}">Rename</button>
+        <button class="small" data-act="delete-preset" data-id="${p.id}" data-name="${esc(p.name)}">Delete</button>` : ''}
       <a class="btn small ${p.setup === 'ready' ? '' : 'primary'}" href="#/preset/${p.id}">${p.setup === 'ready' ? 'Edit' : 'Set up'} →</a></div></div>`;
   }
 
@@ -769,6 +806,25 @@ async function renderCamera(cameraId) {
     }),
     'apply-tol': (b) => act(b, async () => { camera = await api('POST', `/api/cameras/${cameraId}/apply-recommended-tolerance`); draw(); }),
     align: (b) => act(b, async () => { await api('POST', `/api/presets/${b.dataset.id}/align`); watcher.kick(); }),
+    // Ask for the name before act(): askText never settles when the dialog is cancelled.
+    'save-preset': async (b) => {
+      const name = await askText('Name for this view', '');
+      if (!name) return;
+      act(b, async () => {
+        const preset = await api('POST', `/api/cameras/${cameraId}/presets`, { name });
+        toast(`Saved “${preset.name}”. Now save its exact view.`, 'success');
+        location.hash = `#/preset/${preset.id}`;
+      });
+    },
+    'rename-preset': async (b) => {
+      const name = await askText('Rename preset', b.dataset.name);
+      if (!name || name === b.dataset.name) return;
+      act(b, async () => { await api('PATCH', `/api/presets/${b.dataset.id}`, { name }); await refresh(); });
+    },
+    'delete-preset': (b) => act(b, async () => {
+      if (!await confirmBox('Delete preset?', `“${esc(b.dataset.name)}” and its saved views are removed. Frigate no longer sees it.`, 'Delete', true)) return;
+      camera = await api('DELETE', `/api/presets/${b.dataset.id}`); draw(); toast('Preset deleted', 'success');
+    }),
     'copy-yaml': () => { navigator.clipboard.writeText($('#yaml').textContent).then(() => toast('Copied', 'success')); },
     sim: (b) => act(b, async () => { await api('POST', `/api/cameras/${cameraId}/simulate`, { lighting: b.dataset.lighting }); toast(`Simulated lighting: ${b.textContent.trim()}`); }),
   };
@@ -804,7 +860,7 @@ function openCameraSettings(camera, onSaved) {
       <div class="form-grid">
         <label>Name<input name="name" value="${esc(camera.name)}"></label>
         <label>Frigate proxy port<input name="proxy_port" type="number" value="${camera.proxy_port}"></label>
-        ${camera.adapter_type === 'onvif' ? `
+        ${camera.adapter_type !== 'simulation' ? `
         <label>Camera IP<input name="onvif_host" value="${esc(camera.onvif_host)}"></label>
         <label>ONVIF port<input name="onvif_port" type="number" value="${camera.onvif_port}"></label>
         <label>Username<input name="onvif_username" value="${esc(camera.onvif_username)}"></label>
@@ -825,7 +881,7 @@ function openCameraSettings(camera, onSaved) {
       step_gain: Number(d.step_gain), settle_min_seconds: Number(d.settle_min_seconds), settle_timeout_seconds: Number(d.settle_timeout_seconds),
       name: d.name, proxy_port: Number(d.proxy_port), enabled: f.enabled.checked,
     };
-    if (camera.adapter_type === 'onvif') {
+    if (camera.adapter_type !== 'simulation') {
       Object.assign(body, { onvif_host: d.onvif_host, onvif_port: Number(d.onvif_port), onvif_username: d.onvif_username });
       for (const key of ['onvif_password', 'stream_url', 'snapshot_url']) if (d[key]) body[key] = d[key];
     }

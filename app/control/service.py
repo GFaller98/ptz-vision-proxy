@@ -3,6 +3,7 @@
 import datetime as dt
 import logging
 
+from app.camera.drivers import get_driver
 from app.camera.registry import get_client
 from app.control.aligner import AlignOutcome, align
 from app.control.calibration import CalibrationError, calibrate
@@ -51,6 +52,11 @@ class AlignmentService:
                 record_event(camera.id, "align_cancelled", f"{preset.name}: stopped ({exc})", preset_id=preset.id)
                 raise
             except Exception as exc:
+                if job.cancel_token.cancelled:
+                    # The request that cancelled the job also interrupted its camera command.
+                    record_event(camera.id, "align_cancelled", f"{preset.name}: stopped ({job.cancel_token.reason})",
+                                 preset_id=preset.id)
+                    raise JobCancelled(job.cancel_token.reason) from exc
                 preset.last_status, preset.last_run_at = "failed", dt.datetime.now(dt.UTC)
                 preset.last_result = {"ok": False, "status": "failed", "message": str(exc), "source": source}
                 db.commit()
@@ -66,6 +72,10 @@ class AlignmentService:
                     ref.use_count += 1
                     ref.last_used_at = dt.datetime.now(dt.UTC)
             db.commit()
+            if outcome.ok and preset.kind == "virtual" and preset.pose_pan is not None and hasattr(client, "set_pose"):
+                # The view matches the preset again, so the camera is where the preset was saved: this
+                # corrects the drift of the dead-reckoned position.
+                client.set_pose(preset.pose_pan, preset.pose_tilt)
             record_event(camera.id, f"align_{outcome.status}", f"{preset.name}: {outcome.message}", preset_id=preset.id,
                          level=LEVELS.get(outcome.status, "info"), details={**outcome.as_dict(), "source": source})
             if outcome.ok:
@@ -120,7 +130,8 @@ class AlignmentService:
                 await wait_until_still(client, camera.settle_min_seconds, camera.settle_timeout_seconds, job.cancel_token)
             job.update("Calibrating: the camera will make a series of small moves (1–4 minutes, depending on how fast pictures arrive)…", 0.02)
             try:
-                result = await calibrate(client, camera.settle_min_seconds, camera.settle_timeout_seconds, job)
+                result = await calibrate(client, camera.settle_min_seconds, camera.settle_timeout_seconds, job,
+                                         get_driver(camera.adapter_type).capabilities.min_backlash)
             except CalibrationError as exc:
                 record_event(camera.id, "calibration_failed", f"Calibration failed: {exc}", level="error")
                 job.update(str(exc), 1.0, level="error")

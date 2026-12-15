@@ -8,6 +8,7 @@ import numpy as np
 from sqlalchemy.orm import Session
 
 from app.camera.base import CameraClient
+from app.camera.drivers import get_driver
 from app.config import get_settings
 from app.control.calibration import Calibration
 from app.control.jobs import CancelToken
@@ -123,11 +124,13 @@ def build_target(preset: Preset):
         image, s = load_reference(r.image_path)
         refs.append(RefData(r.id, r.label, image, s, np.array([r.offset_x, r.offset_y]), r.lighting or {}, r.is_master))
     boxes = [LandmarkBox(lmk.id, lmk.x, lmk.y, lmk.w, lmk.h) for lmk in preset.landmarks if lmk.enabled and lmk.badge != "red"]
+    # Drivers whose preset recall is open loop widen the search range and safety limit (see DriverCapabilities).
+    max_offset = max(camera.max_offset_fraction, get_driver(camera.adapter_type).capabilities.min_offset_fraction)
     return AlignTarget(
         camera_id=camera.id, preset_id=preset.id, preset_token=preset.token, preset_name=preset.name,
         refs=refs, landmarks=boxes, ignore_cells=ignored_cells(preset),
         calibration=Calibration.from_dict(camera.calibration), tolerance_px=camera.tolerance_px,
-        max_iterations=camera.max_iterations, max_offset_fraction=camera.max_offset_fraction,
+        max_iterations=camera.max_iterations, max_offset_fraction=max_offset,
         step_gain=camera.step_gain, settle_min=camera.settle_min_seconds, settle_timeout=camera.settle_timeout_seconds,
     )
 
