@@ -94,6 +94,7 @@ Frigate ──ONVIF──▶ PTZ Vision Proxy ──ONVIF──▶ camera
 | Camera | **TP-Link Tapo C500** | ONVIF port 2020, `stream1` RTSP. |
 | Camera | **Gwell / Yoosee A28b** (firmware 46.00.x) | ONVIF port 5000, PTZ lens read at 640x360 through a go2rtc restream. See [Gwell / Yoosee A28b](#gwell--yoosee-a28b). |
 | Camera | **XiongMai iCSee A28b** (XM535, firmware V5.07.X02, ONVIF 21.06) | ONVIF port 8899, PTZ lens read at 640x360 through a go2rtc restream. See [XiongMai iCSee A28b](#xiongmai-icsee-a28b). |
+| Camera | **Gwell / Yoosee E27 bulb** (firmware 33.00.25) | ONVIF port 5000, `onvif2` (640x360) read through a go2rtc restream. See [Gwell / Yoosee E27 bulb](#gwell--yoosee-e27-bulb). |
 | NVR | **Frigate** (latest stable release, December 2026) | Cameras configured with `onvif:` pointing at the proxy. |
 | Host | Docker on a Linux x86-64 home-lab server; Docker Desktop on Windows 11 | `linux/arm64` (Raspberry Pi) images can be built but have not been tested. |
 
@@ -233,12 +234,14 @@ port 5000 and reports Manufacturer `Technology`, Model `IPC`, HardwareId `Ver 2.
 one lens. The driver `gwell_yoosee_e27` reuses the A28b driver: the same workarounds, the same proxy behaviour and
 virtual presets. Only the motor timing differs.
 
-Measured on one unit, on the 640x360 sub stream:
+Measured on one unit, on the 640x360 `onvif2` sub stream. Pixel figures are for that 640 px wide picture; on
+the 1280x720 `onvif1` stream they roughly double.
 
 - **Moves.** One ContinuousMove runs the motor for about 1 s. Calls during that second are ignored: two calls
-  0.3 s apart move as far as one. So an emulated move sends one call per burst, each after the previous burst
-  has ended (about 1.25 s apart with the 0.23-0.25 s round trip). A held arrow from Frigate still repeats every
-  0.3 s; the calls that land inside a burst cost nothing. 1 unit is 50 s of motor, so one burst is 0.02 units.
+  0.3 s apart move as far as one. So an emulated move sends one call per burst, each 0.2 s after the previous
+  burst has ended (about 1.45 s apart with the 0.23-0.25 s round trip). A held arrow from Frigate still repeats
+  every 0.3 s; the calls that land inside a burst cost nothing. 1 unit is 50 s of motor, so one burst is 0.02
+  units.
 - **Step size.** One burst moves about 75-78 px of pan and 64-72 px of tilt, about 12 % of the picture width.
   Calibration measured 3748-3885 px per unit of pan and 3185-3610 px per unit of tilt. Nothing smaller than one
   burst is possible.
@@ -248,7 +251,8 @@ Measured on one unit, on the 640x360 sub stream:
   slack, and alignment adds it when tilt reverses.
 - **Swinging.** The camera hangs from the socket and keeps swinging for a few seconds after a move. A camera
   added with this driver starts with *Settle: minimum wait* at 5 s instead of 0.8 s. Lower it in the camera's
-  settings if the bulb sits firmly in its socket.
+  settings if the bulb sits firmly in its socket. The default only applies when the camera is added: a bulb
+  added earlier, or with another camera type, keeps its own value, so set it to 5 s in its settings.
 - **Motion latency.** Calibration measured 2.26 s through a go2rtc restream of the camera's stream. The driver
   assumes 2.5 s until calibration has run.
 
@@ -263,7 +267,7 @@ with the A28b, let go2rtc read the camera and give the app go2rtc's restream or 
 ```yaml
 go2rtc:
   streams:
-    porch: rtsp://admin:PASSWORD@192.0.2.40:554/onvif1
+    porch: rtsp://admin:PASSWORD@192.0.2.40:554/onvif2
 
 cameras:
   porch:
@@ -280,7 +284,8 @@ cameras:
 
 In the app, add the camera with the *Gwell Yoosee E27 bulb* type, ONVIF port 5000 and
 `rtsp://192.0.2.20:8554/porch` as the stream URL, or `http://192.0.2.20:1984/api/frame.jpeg?src=porch` as the
-snapshot URL. The limits listed for the A28b apply here too.
+snapshot URL. As on the A28b, presets exist only in this app, the position is dead-reckoned and drifts until
+alignment corrects it, and moves come in whole bursts.
 
 ### XiongMai iCSee A28b
 
