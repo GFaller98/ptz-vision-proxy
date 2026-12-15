@@ -14,7 +14,8 @@ def _check_url(value: str, schemes: tuple[str, ...], name: str) -> str:
 
 class CameraConnection(BaseModel):
     # A driver id; "onvif" means tplink_tapo.
-    adapter_type: Literal["onvif", "tplink_tapo", "gwell_yoosee_a28b", "xiongmai_icsee_a28b", "simulation"] = "onvif"
+    adapter_type: Literal["onvif", "tplink_tapo", "gwell_yoosee_a28b", "gwell_yoosee_e27", "xiongmai_icsee_a28b",
+                          "simulation"] = "onvif"
     onvif_host: str = Field(default="", max_length=255)
     onvif_port: int | None = Field(default=None, ge=1, le=65535)  # None: the driver's default port
     onvif_username: str = Field(default="", max_length=255)
@@ -50,6 +51,7 @@ class CameraConnection(BaseModel):
 class CameraCreate(CameraConnection):
     name: str = Field(min_length=1, max_length=100)
     proxy_port: int = Field(ge=1024, le=65535)
+    settle_min_seconds: float | None = Field(default=None, ge=0, le=10)  # None: the driver's default
 
 
 class CameraUpdate(BaseModel):

@@ -527,6 +527,8 @@ const DRIVER_HINTS = {
   // No stream: the app cannot read these cameras' RTSP directly, so there is no default URL to fill in.
   gwell_yoosee_a28b: { user: 'The camera\'s admin account from the Yoosee app (ONVIF does not check it)',
     streamHint: 'ffmpeg cannot read these cameras over RTSP/TCP: prefer a go2rtc restream URL, or go2rtc\'s frame.jpeg as the snapshot URL.' },
+  gwell_yoosee_e27: { user: 'The camera\'s admin account from the Yoosee app (ONVIF does not check it)',
+    streamHint: 'Prefer a go2rtc restream of the camera (onvif2 is 640x360, onvif1 1280x720), or go2rtc\'s frame.jpeg as the snapshot URL.' },
   xiongmai_icsee_a28b: { user: 'The camera account from the iCSee app', stream: 'cam/realmonitor?channel=0&subtype=0',
     streamHint: 'Main stream. Both lenses come stacked in one frame; the app uses the bottom (PTZ) half.' },
 };

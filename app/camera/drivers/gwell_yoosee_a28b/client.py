@@ -32,6 +32,10 @@ pan and 22 px tilt (one burst, as burst_units() predicts), 50-65 px of gear slac
 repeatability. The burst's length in seconds has not been timed. The ratio of BURST_SECONDS to
 SECONDS_PER_UNIT sets the step size, which matches the measured smallest step. BURST_SECONDS on its own
 only decides how calls that overlap a burst are counted and how long an emulated move waits at the end.
+
+Models on the same firmware family differ only in how their motor answers ContinuousMove: the burst
+length, the speed, and whether a call during a burst extends it. That is BurstTiming, from timing().
+The E27 bulb driver subclasses this client and overrides timing() alone.
 """
 
 import asyncio
@@ -75,6 +79,24 @@ def burst_units() -> float:
     return BURST_SECONDS / SECONDS_PER_UNIT
 
 
+@dataclass(frozen=True)
+class BurstTiming:
+    """How one model's motor answers ContinuousMove. Models with the same protocol differ only here."""
+
+    burst_seconds: float  # how long the motor runs after one ContinuousMove
+    seconds_per_unit: float  # one unit of relative move = this many seconds of motor
+    repeat_interval: float  # seconds from one ContinuousMove to the next in a held move
+    max_hold: float  # a held move stops after this long without a new ContinuousMove
+    travel_seconds: tuple[float, float]  # seconds of motor from one end stop to the other (pan, tilt), upper bounds
+    # True: a call during a burst makes the motor run until one burst after that call. False: the camera
+    # ignores it (the calls merge into one burst), so an emulated move waits for each burst to end.
+    extends: bool = True
+
+    @property
+    def burst_units(self) -> float:
+        return self.burst_seconds / self.seconds_per_unit
+
+
 @dataclass
 class _Hold:
     x: float
@@ -108,8 +130,8 @@ class GwellCameraClient(StreamPictures):
         self.profile_token = profile_token
         self.persistent_stream = persistent_stream
         self.motion_latency = motion_latency
-        self.min_command = burst_units()  # the smallest move relative_move accepts
-        self.move_quantum = burst_units()
+        self.min_command = self.timing().burst_units  # the smallest move relative_move accepts
+        self.move_quantum = self.timing().burst_units
         self.settled_sharpness: float | None = None
         self.pose = [float(pose[0]), float(pose[1])]  # dead-reckoned pan/tilt in this client's units
         self._seen = [[p, p] for p in self.pose]  # lowest and highest pose since the last correction, per axis
@@ -123,6 +145,10 @@ class GwellCameraClient(StreamPictures):
         self._hold: _Hold | None = None
         self._motor_until = 0.0  # monotonic time when the last burst ends
         self._last_sent = 0.0  # monotonic time the last request went out
+
+    def timing(self) -> BurstTiming:
+        """This model's motor timing. Read from the module constants on every call, so tests can patch them."""
+        return BurstTiming(BURST_SECONDS, SECONDS_PER_UNIT, REPEAT_INTERVAL, MAX_HOLD, TRAVEL_SECONDS)
 
     # -- SOAP -------------------------------------------------------------------------------
     def _loop_lock(self, name: str) -> asyncio.Lock:
@@ -207,15 +233,24 @@ class GwellCameraClient(StreamPictures):
     async def _burst(self, token: str, x: float, y: float, sending: asyncio.Event) -> tuple[float, float, float]:
         await self._call("ptz_service", continuous_move_body(token, x, y), "ContinuousMove", sending)
         sent, answered = self._last_sent, time.monotonic()
-        # The motor runs from about the answer until one burst later; a burst that starts before the
-        # previous one ended only adds the part after it.
-        covered = max(answered + BURST_SECONDS - max(answered, self._motor_until), 0.0)
-        self._motor_until = answered + BURST_SECONDS
-        units = covered / SECONDS_PER_UNIT
+        timing = self.timing()
+        covered = self._covered(answered, timing)
+        if covered or timing.extends:
+            self._motor_until = answered + timing.burst_seconds
+        units = covered / timing.seconds_per_unit
         for axis, velocity in enumerate((x, y)):
             if velocity:
                 self._add_pose(axis, math.copysign(units, velocity))
         return sent, answered, covered
+
+    def _covered(self, answered: float, timing: BurstTiming) -> float:
+        """Motor seconds a call answered at this time adds. The motor runs from about the answer until one
+        burst later. On a model whose calls extend the burst, a call during a burst only adds the part after
+        the previous one ends; on the others it adds nothing.
+        """
+        if not timing.extends and answered < self._motor_until:
+            return 0.0
+        return max(answered + timing.burst_seconds - max(answered, self._motor_until), 0.0)
 
     def _late_burst(self, call: asyncio.Future) -> None:
         if not call.cancelled() and call.exception() is None:
@@ -224,14 +259,15 @@ class GwellCameraClient(StreamPictures):
     def _add_pose(self, axis: int, units: float) -> None:
         # The camera cannot be further than its whole travel from any pose it has been at. Past that, it
         # sat against an end stop while the bursts were counted.
-        span = TRAVEL_SECONDS[axis] / SECONDS_PER_UNIT
+        timing = self.timing()
+        span = timing.travel_seconds[axis] / timing.seconds_per_unit
         low, high = self._seen[axis]
         pose = min(max(self.pose[axis] + units, high - span), low + span)
         self.pose[axis] = pose
         self._seen[axis] = [min(low, pose), max(high, pose)]
 
     async def _pause(self, sent: float) -> None:
-        await asyncio.sleep(max(0.0, sent + REPEAT_INTERVAL - time.monotonic()))
+        await asyncio.sleep(max(0.0, sent + self.timing().repeat_interval - time.monotonic()))
 
     def _pose_changed(self) -> None:
         if self._on_pose:
@@ -254,7 +290,7 @@ class GwellCameraClient(StreamPictures):
             await self.stop()
             return
         async with self._mover_lock():
-            deadline = time.monotonic() + MAX_HOLD
+            deadline = time.monotonic() + self.timing().max_hold
             hold = self._hold
             if hold and self._mover and not self._mover.done():
                 hold.x, hold.y, hold.deadline = x, y, deadline  # a new direction while held keeps the chain going
@@ -294,9 +330,9 @@ class GwellCameraClient(StreamPictures):
         """Emulated RelativeMove. Returns the (pan, tilt) units the camera was driven for, which is also
         kept in last_move. Raises MoveTooSmall when the larger component is below one burst.
         """
-        size = max(abs(pan), abs(tilt))
-        if 0 < size < burst_units() * 0.999:
-            raise MoveTooSmall(f"The camera cannot move less than one burst ({burst_units():.3f} units)")
+        size, burst = max(abs(pan), abs(tilt)), self.timing().burst_units
+        if 0 < size < burst * 0.999:
+            raise MoveTooSmall(f"The camera cannot move less than one burst ({burst:.3f} units)")
         return await self._drive(float(pan), float(tilt))
 
     async def _drive(self, pan: float, tilt: float) -> tuple[float, float]:
@@ -316,28 +352,39 @@ class GwellCameraClient(StreamPictures):
             if self._mover is task:
                 self._mover = None
 
+    def _next_call(self, sent: float, timing: BurstTiming) -> float:
+        """When the next call of an emulated move goes out (monotonic time). On a model whose calls merge
+        into the running burst, not before that burst has ended, or the call would be lost.
+        """
+        earliest = max(sent + timing.repeat_interval, time.monotonic())
+        return earliest if timing.extends else max(earliest, self._motor_until)
+
     async def _emulate(self, pan: float, tilt: float) -> tuple[float, float]:
+        timing = self.timing()
+        burst, per_unit = timing.burst_units, timing.seconds_per_unit
         moved = [0.0, 0.0]
         try:
             for axis, units in enumerate((pan, tilt)):
-                if abs(units) < burst_units() / 2:
+                if abs(units) < burst / 2:
                     continue  # the smaller axis of a diagonal move, too small for even one burst
-                wanted = min(max(abs(units), burst_units()) * SECONDS_PER_UNIT, MAX_HOLD)
+                wanted = min(max(abs(units), burst) * per_unit, timing.max_hold)
                 direction = math.copysign(1.0, units)
                 velocity = (direction, 0.0) if axis == 0 else (0.0, direction)
+                if not timing.extends:  # a burst still running (a hold just ended) would swallow the first call
+                    await asyncio.sleep(max(0.0, self._motor_until - time.monotonic()))
                 # Count motor time the same way the pose does, so gaps between bursts (calls slower than a
                 # burst) are not taken for movement.
                 sent, answered, total = await self._send(*velocity)
-                moved[axis] = direction * total / SECONDS_PER_UNIT
+                moved[axis] = direction * total / per_unit
                 while True:
-                    next_answer = max(sent + REPEAT_INTERVAL, time.monotonic()) + (answered - sent)
-                    gain = BURST_SECONDS - max(0.0, self._motor_until - next_answer)
+                    next_call = self._next_call(sent, timing)
+                    gain = self._covered(next_call + (answered - sent), timing)
                     if total + gain - wanted > wanted - total:
                         break  # one more burst would overshoot by more than stopping now undershoots
-                    await self._pause(sent)
+                    await asyncio.sleep(max(0.0, next_call - time.monotonic()))
                     sent, answered, covered = await self._send(*velocity)
                     total += covered
-                    moved[axis] = direction * total / SECONDS_PER_UNIT
+                    moved[axis] = direction * total / per_unit
                 await asyncio.sleep(max(0.0, self._motor_until - time.monotonic()))
         finally:
             self.last_move = (moved[0], moved[1])
@@ -355,9 +402,9 @@ class GwellCameraClient(StreamPictures):
         target = self._preset_pose(token) if self._preset_pose else None
         if target is None:
             raise CameraCommandError(f"Preset {token} has no stored position")
-        for _ in range(3):  # a long move is capped at MAX_HOLD per axis: go on until within half a burst
+        for _ in range(3):  # a long move is capped at max_hold per axis: go on until within half a burst
             pan, tilt = target[0] - self.pose[0], target[1] - self.pose[1]
-            if max(abs(pan), abs(tilt)) < burst_units() / 2:
+            if max(abs(pan), abs(tilt)) < self.timing().burst_units / 2:
                 break
             await self._drive(pan, tilt)
 

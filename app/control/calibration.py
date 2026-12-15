@@ -18,13 +18,16 @@ not the size of a step, not the motors' consistency, not the gear slack. For eac
   − − then tiny   more full moves (other direction's response), then ever smaller steps: the
                   smallest move that still does something
   return          one move back to the start
+
+A driver can state a minimum gear slack per axis (DriverCapabilities.min_backlash). The slack used is the
+larger of that and the measured one: on a camera that swings after a move, one reversal can hide it.
 """
 
 import datetime as dt
 import logging
 import math
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 import cv2
 import numpy as np
@@ -70,6 +73,9 @@ class Calibration:
     # Seconds to wait for a move to show before a still picture counts (measured value plus margin).
     # None: not measured, the driver's value applies.
     motion_latency: float | None = None
+    # The driver's minimum gear slack per axis (units), already applied to backlash. Alignment keeps the slack it
+    # re-measures at or above it.
+    backlash_floor: list[float] = field(default_factory=lambda: [0.0, 0.0])
 
     @property
     def J(self) -> np.ndarray:
@@ -112,6 +118,7 @@ class Calibration:
             "pan_px_per_unit": round(px_per_unit[0], 1),
             "tilt_px_per_unit": round(px_per_unit[1], 1),
             "backlash_px": [round(self.backlash[i] * px_per_unit[i], 1) for i in range(2)],
+            "backlash_floor_px": [round(self.backlash_floor[i] * px_per_unit[i], 1) for i in range(2)],
             "min_step_px": [round(self.min_step[i] * px_per_unit[i], 1) for i in range(2)],
             "repeatability_px": [round(v, 1) for v in self.repeatability_px],
             "expected_precision_px": round(self.expected_precision_px, 1),
@@ -151,14 +158,17 @@ def _static_cells(a: np.ndarray, b: np.ndarray, dx: float, dy: float) -> tuple[n
     return static, eligible
 
 
-async def calibrate(client: CameraClient, settle_min: float, settle_timeout: float, job: Job) -> Calibration:
+async def calibrate(client: CameraClient, settle_min: float, settle_timeout: float, job: Job,
+                    min_backlash: tuple[float, float] = (0.0, 0.0)) -> Calibration:
     """Measure the camera. The measured motion latency is set on the client at once, so the rest of the
     run already uses it; a run that fails or is cancelled puts the previous value back.
+
+    min_backlash is the driver's known gear slack per axis: the result never has less.
     """
     previous = float(getattr(client, "motion_latency", DEFAULT_MOTION_LATENCY))
     try:
         latency, frame = await _measure_latency(client, settle_min, settle_timeout, job)
-        calibration = await _calibrate_axes(client, settle_min, settle_timeout, job, frame)
+        calibration = await _calibrate_axes(client, settle_min, settle_timeout, job, frame, min_backlash)
     except BaseException:
         client.motion_latency = previous
         raise
@@ -207,7 +217,8 @@ async def _measure_latency(
 
 
 async def _calibrate_axes(
-    client: CameraClient, settle_min: float, settle_timeout: float, job: Job, frame: np.ndarray
+    client: CameraClient, settle_min: float, settle_timeout: float, job: Job, frame: np.ndarray,
+    min_backlash: tuple[float, float] = (0.0, 0.0),
 ) -> Calibration:
     cancel = job.cancel_token
 
@@ -309,6 +320,11 @@ async def _calibrate_axes(
         column = np.mean(full_moves, axis=0) / probe
         column_norm = float(np.linalg.norm(column))
         unit = column / column_norm
+        floor = float(min_backlash[axis])
+        if slack < floor:
+            job.update(f"Calibrating {name}: measured {slack:.4f} units of gear slack; this camera is known to have "
+                       f"at least {floor:.4f}, so that is used.")
+            slack = floor
         backlash.append(float(slack))
         repeatability.append(float(np.std([float(np.dot(v, unit)) for v in full_moves])))
 
@@ -359,4 +375,5 @@ async def _calibrate_axes(
         frame_height=height,
         calibrated_at=dt.datetime.now(dt.UTC).isoformat(),
         min_command=float(getattr(client, "min_command", 0.0) or 0.0),
+        backlash_floor=[float(v) for v in min_backlash],
     )

@@ -5,7 +5,13 @@ Camera.adapter_type holds a driver id. Older databases store "onvif", which has 
 
 import logging
 
-from app.camera.drivers import gwell_yoosee_a28b, simulation, tplink_tapo, xiongmai_icsee_a28b
+from app.camera.drivers import (
+    gwell_yoosee_a28b,
+    gwell_yoosee_e27,
+    simulation,
+    tplink_tapo,
+    xiongmai_icsee_a28b,
+)
 from app.camera.drivers.base import CameraDriver
 
 logger = logging.getLogger(__name__)
@@ -13,7 +19,8 @@ logger = logging.getLogger(__name__)
 DEFAULT_DRIVER = "tplink_tapo"
 DRIVERS: dict[str, CameraDriver] = {
     driver.info.id: driver
-    for driver in (tplink_tapo.DRIVER, gwell_yoosee_a28b.DRIVER, xiongmai_icsee_a28b.DRIVER, simulation.DRIVER)
+    for driver in (tplink_tapo.DRIVER, gwell_yoosee_a28b.DRIVER, gwell_yoosee_e27.DRIVER, xiongmai_icsee_a28b.DRIVER,
+                   simulation.DRIVER)
 }
 ALIASES = {"onvif": "tplink_tapo"}
 

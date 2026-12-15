@@ -268,6 +268,11 @@ async def create_camera(payload: schemas.CameraCreate, db: Session = Depends(get
         snapshot_url_enc=credentials.encrypt(payload.snapshot_url) if payload.snapshot_url else "",
         proxy_port=payload.proxy_port,
     )
+    settle_min = payload.settle_min_seconds
+    if settle_min is None:
+        settle_min = get_driver(payload.adapter_type).capabilities.settle_min_seconds
+    if settle_min is not None:  # otherwise the column default applies
+        camera.settle_min_seconds = settle_min
     db.add(camera)
     try:
         db.commit()

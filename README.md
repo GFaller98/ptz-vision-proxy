@@ -29,6 +29,7 @@ Frigate ──ONVIF──▶ PTZ Vision Proxy ──ONVIF──▶ camera
 - [Tested hardware](#tested-hardware)
 - [Camera drivers](#camera-drivers)
   - [Gwell / Yoosee A28b](#gwell--yoosee-a28b)
+  - [Gwell / Yoosee E27 bulb](#gwell--yoosee-e27-bulb)
   - [XiongMai iCSee A28b](#xiongmai-icsee-a28b)
 - [Quick start (no camera needed)](#quick-start-no-camera-needed)
 - [Installation with a real camera](#installation-with-a-real-camera)
@@ -110,12 +111,13 @@ only shows in the RTSP stream 1.1–1.8 s after the command and the picture stay
 ## Camera drivers
 
 Camera-specific code lives in drivers under `app/camera/drivers/`, one folder per vendor and model family. Each
-camera row stores its driver id in the `adapter_type` column. Four drivers exist today:
+camera row stores its driver id in the `adapter_type` column. Five drivers exist today:
 
 | Driver id | Camera | Notes |
 | --- | --- | --- |
 | `tplink_tapo` | TP-Link Tapo over ONVIF | The default. Cameras saved as `onvif` by earlier versions use this driver. |
 | `gwell_yoosee_a28b` | Gwell / Yoosee A28b, and single-lens Yoosee units with the same Gwell ONVIF stack | ONVIF port 5000. No presets on the camera, RelativeMove emulated. See [Gwell / Yoosee A28b](#gwell--yoosee-a28b). Calibrated on an A28b; precision about 16 px at 640 px wide. |
+| `gwell_yoosee_e27` | Gwell / Yoosee E27 lamp-socket PTZ bulb | ONVIF port 5000. Same stack as the A28b with a longer motor burst, a known tilt slack and a 5 s settle wait. See [Gwell / Yoosee E27 bulb](#gwell--yoosee-e27-bulb). Tested on hardware. |
 | `xiongmai_icsee_a28b` | XiongMai XM535 sold as iCSee A28b (dual lens) | ONVIF port 8899. Presets on the camera, RelativeMove emulated. See [XiongMai iCSee A28b](#xiongmai-icsee-a28b). Calibrated on two units: precision about 26 px, the camera's own preset recall lands within about 4 px with this app. |
 | `simulation` | Built-in simulated camera | Only offered when `ENABLE_SIMULATION=true`. |
 
@@ -141,6 +143,8 @@ app/camera/drivers/<vendor>_<model>/
    client is an example.
 3. Fill in `DriverInfo` (vendor, model, label, default ONVIF port) and `DriverCapabilities` (native or emulated
    RelativeMove, native or virtual presets, whether GetStatus and Stop work, motion latency, tap nudge size).
+   Two optional fields cover mechanical quirks: `min_backlash` is a gear slack per axis that calibration never
+   goes below, and `settle_min_seconds` is the settle wait a new camera of this model starts with.
 4. If the proxy must answer some requests itself or rewrite them, subclass `ProxyHooks` in
    `app/camera/drivers/base.py`. Every hook defaults to the normal pass-through, so only override what you need.
    The simulated camera's `proxy.py` is an example that answers every request locally.
@@ -220,6 +224,63 @@ Limits:
   repeatability. Expect alignment to land within about 16 px.
 - Calibration also measures the motion latency. Through an encoder's restream it is about 4.5 s, which is
   now the driver's default until the camera is calibrated. A slower picture path needs a new calibration.
+
+### Gwell / Yoosee E27 bulb
+
+A PTZ camera in a light bulb that screws into an E27 lamp socket, sold under names like "Yoosee E27 Wifi Bulb
+Camera PTZ" (OEM Shenzhen Gwelltimes, no public model number). It runs the same Gwell ONVIF stack as the A28b on
+port 5000 and reports Manufacturer `Technology`, Model `IPC`, HardwareId `Ver 2.1` and firmware `33.00.25`. It has
+one lens. The driver `gwell_yoosee_e27` reuses the A28b driver: the same workarounds, the same proxy behaviour and
+virtual presets. Only the motor timing differs.
+
+Measured on one unit, on the 640x360 sub stream:
+
+- **Moves.** One ContinuousMove runs the motor for about 1 s. Calls during that second are ignored: two calls
+  0.3 s apart move as far as one. So an emulated move sends one call per burst, each after the previous burst
+  has ended (about 1.25 s apart with the 0.23-0.25 s round trip). A held arrow from Frigate still repeats every
+  0.3 s; the calls that land inside a burst cost nothing. 1 unit is 50 s of motor, so one burst is 0.02 units.
+- **Step size.** One burst moves about 75-78 px of pan and 64-72 px of tilt, about 12 % of the picture width.
+  Calibration measured 3748-3885 px per unit of pan and 3185-3610 px per unit of tilt. Nothing smaller than one
+  burst is possible.
+- **Gear slack.** Pan slack is small (8-10 px). Tilt loses exactly one burst each time it changes direction: three
+  moves up moved 0, +53 and +64 px, then three moves down moved -4, -97 and -66 px. Calibration does not always
+  see this (one run reported no tilt slack), so the driver tells calibration that tilt has at least one burst of
+  slack, and alignment adds it when tilt reverses.
+- **Swinging.** The camera hangs from the socket and keeps swinging for a few seconds after a move. A camera
+  added with this driver starts with *Settle: minimum wait* at 5 s instead of 0.8 s. Lower it in the camera's
+  settings if the bulb sits firmly in its socket.
+- **Motion latency.** Calibration measured 2.26 s through a go2rtc restream of the camera's stream. The driver
+  assumes 2.5 s until calibration has run.
+
+Precision: in tests with this app, a drift of one pan burst (70-78 px) was corrected to within 3.4-4.8 px in one
+correction, 4 times out of 4. Tilt is coarser. Tilt errors below half a burst (about 30 px) are left alone, since
+a whole burst would land further off, and the one-burst slack makes a tilt correction that reverses direction
+less reliable than a pan correction.
+
+The camera serves `onvif1` (H.264 1280x720) and `onvif2` (H.264 640x360) over RTSP, with PCMA audio at 16 kHz. As
+with the A28b, let go2rtc read the camera and give the app go2rtc's restream or frame URL:
+
+```yaml
+go2rtc:
+  streams:
+    porch: rtsp://admin:PASSWORD@192.0.2.40:554/onvif1
+
+cameras:
+  porch:
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/porch
+          roles: [detect, record]
+    onvif:
+      host: 192.0.2.20        # the machine running PTZ Vision Proxy, not the camera
+      port: 2005              # this camera's proxy port
+      user: admin             # the camera does not check ONVIF credentials, but Frigate needs some
+      password: PASSWORD
+```
+
+In the app, add the camera with the *Gwell Yoosee E27 bulb* type, ONVIF port 5000 and
+`rtsp://192.0.2.20:8554/porch` as the stream URL, or `http://192.0.2.20:1984/api/frame.jpeg?src=porch` as the
+snapshot URL. The limits listed for the A28b apply here too.
 
 ### XiongMai iCSee A28b
 
@@ -321,6 +382,7 @@ enabled by `ENABLE_SIMULATION=true` in `.env.example`; set it to `false` once yo
   password. This account is used for both ONVIF (port **2020**) and RTSP.
 - **Gwell / Yoosee A28b:** make sure RTSP/ONVIF ("NVR connection") is enabled in the Yoosee app; a factory reset
   turns it off. ONVIF listens on port **5000**. See [Gwell / Yoosee A28b](#gwell--yoosee-a28b) for streams.
+- **Gwell / Yoosee E27 bulb:** as for the A28b. See [Gwell / Yoosee E27 bulb](#gwell--yoosee-e27-bulb).
 - **XiongMai iCSee A28b:** use the camera account from the iCSee app. ONVIF listens on port **8899**. See
   [XiongMai iCSee A28b](#xiongmai-icsee-a28b) for streams.
 - Create the presets you want (in the Tapo app or Frigate). A Gwell camera has none: you save them in this app
@@ -333,7 +395,7 @@ Open the web interface and click **Add camera**:
 
 | Field | What to enter |
 | --- | --- |
-| Camera type | The driver: *TP-Link Tapo*, *Gwell / Yoosee A28b* or *XiongMai iCSee A28b*. The ONVIF port follows it. |
+| Camera type | The driver: *TP-Link Tapo*, *Gwell / Yoosee A28b*, *Gwell Yoosee E27 bulb* or *XiongMai iCSee A28b*. The ONVIF port follows it. |
 | Camera IP address / ONVIF port | The camera's IP, port `2020` for Tapo, `5000` for Gwell, `8899` for XiongMai. |
 | Username / Password | The camera account from step 1. |
 | RTSP stream URL | `rtsp://USER:PASS@CAMERA-IP:554/stream1` (main, high-resolution stream). |
@@ -408,7 +470,7 @@ this preset*; Frigate's requests then pass straight through.
 | Safety limit (% of width) | 15 % | The view may never be moved further than this from the saved spot. |
 | Max corrections | 8 | Correction moves per alignment before giving up. |
 | Step gain | 0.75 | Fraction of the measured error corrected per move. Lower is slower but steadier. |
-| Settle: minimum wait (s) | 0.8 | Minimum wait after a move before the picture is trusted. |
+| Settle: minimum wait (s) | 0.8 | Minimum wait after a move before the picture is trusted. A driver can start new cameras with a longer wait (5 s for the swinging E27 bulb). |
 | Settle: give up after (s) | 10 | Maximum wait for the picture to become still and sharp again. |
 | Consistent taps | off | Turns a short tap on Frigate's arrows into one fixed-size move. |
 | Tap step (px) / Tap window (ms) | 40 / 250 | Size of that move, and how short a press counts as a tap. |

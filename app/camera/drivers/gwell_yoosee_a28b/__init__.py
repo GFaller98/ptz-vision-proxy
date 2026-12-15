@@ -63,11 +63,12 @@ class GwellDriver(CameraDriver):
         min_offset_fraction=0.25,  # an open-loop preset recall lands further off than a native one
     )
     proxy = GwellProxyHooks()
+    client_class: type[GwellCameraClient] = GwellCameraClient  # models with another motor timing subclass it
 
     def create_client(self, camera_id: str, connection: ConnectionSettings, *,
                       persistent_stream: bool = True) -> CameraClient:
         stored = bool(camera_id)  # the connection test builds a client for a camera that is not saved yet
-        return GwellCameraClient(
+        return self.client_class(
             host=connection.host,
             port=connection.port,
             username=connection.username,

@@ -30,8 +30,8 @@ class DriverInfo:
 
 @dataclass(frozen=True)
 class DriverCapabilities:
-    """What the camera can do. The app reads motion_latency, nudge_fallback, presets and
-    min_offset_fraction; the other fields describe the camera for /api/drivers.
+    """What the camera can do. The app reads motion_latency, nudge_fallback, presets, min_offset_fraction,
+    min_backlash and settle_min_seconds; the other fields describe the camera for /api/drivers.
     """
 
     relative_move_native: bool  # False: the client emulates RelativeMove (for example with timed ContinuousMove)
@@ -44,6 +44,11 @@ class DriverCapabilities:
     # Alignment's search range and safety limit never go below this fraction of the frame width. Cameras that
     # recall presets open loop land further off than a native preset recall, so they set it above the default.
     min_offset_fraction: float = 0.0
+    # Gear slack per axis (pan, tilt) in the client's units that the camera is known to have. Calibration uses
+    # the larger of this and what it measures, for cameras where the measurement can miss it.
+    min_backlash: tuple[float, float] = (0.0, 0.0)
+    # Settle: minimum wait for a new camera of this model, in seconds. None: the app's default (0.8 s).
+    settle_min_seconds: float | None = None
 
     def as_dict(self) -> dict:
         return asdict(self)

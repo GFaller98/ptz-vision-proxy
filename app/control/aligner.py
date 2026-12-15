@@ -185,6 +185,7 @@ async def align(client: CameraClient, target: AlignTarget, job: Job, skip_goto: 
     # The slack itself is re-measured on every full reversal (commanded minus moved): calibration reads it from
     # one reversal of noisy moves, so it can be off by as much as the slack itself.
     slack = [float(b) for b in cal.backlash]
+    floor = [float(b) for b in cal.backlash_floor]  # the driver's known minimum: a re-measurement never goes below
     slack_seen = [0, 0]
     gear: list[float | None] = [None, None]
 
@@ -275,6 +276,7 @@ async def align(client: CameraClient, target: AlignTarget, job: Job, skip_goto: 
                         measured = min(max(travel - moved, 0.0), travel)
                         slack_seen[axis] += 1
                         slack[axis] = measured if slack_seen[axis] == 1 else 0.5 * (slack[axis] + measured)
+                        slack[axis] = max(slack[axis], floor[axis])
                     gear[axis] = slack[axis] if direction > 0 else 0.0
                     continue
                 # (Almost) all of the command went into the slack.

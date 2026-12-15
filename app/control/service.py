@@ -3,6 +3,7 @@
 import datetime as dt
 import logging
 
+from app.camera.drivers import get_driver
 from app.camera.registry import get_client
 from app.control.aligner import AlignOutcome, align
 from app.control.calibration import CalibrationError, calibrate
@@ -129,7 +130,8 @@ class AlignmentService:
                 await wait_until_still(client, camera.settle_min_seconds, camera.settle_timeout_seconds, job.cancel_token)
             job.update("Calibrating: the camera will make a series of small moves (1–4 minutes, depending on how fast pictures arrive)…", 0.02)
             try:
-                result = await calibrate(client, camera.settle_min_seconds, camera.settle_timeout_seconds, job)
+                result = await calibrate(client, camera.settle_min_seconds, camera.settle_timeout_seconds, job,
+                                         get_driver(camera.adapter_type).capabilities.min_backlash)
             except CalibrationError as exc:
                 record_event(camera.id, "calibration_failed", f"Calibration failed: {exc}", level="error")
                 job.update(str(exc), 1.0, level="error")
