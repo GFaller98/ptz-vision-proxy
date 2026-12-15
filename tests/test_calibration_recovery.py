@@ -165,3 +165,21 @@ async def test_a_cancel_for_manual_control_sends_no_move_back_but_keeps_the_posi
     assert len(client.state.moves) == sent["moves"]  # Frigate moves the camera now, not calibration
     assert client.state.pose[1] != pytest.approx(0.0, abs=0.01)
     assert client.pose == pytest.approx(client.state.pose, abs=0.002)
+
+
+async def test_alignment_waits_for_a_late_picture_after_each_correction():
+    # Pictures arrive 0.3 s or 0.9 s after a move, while the latency learnt by calibration is below 0.9 s.
+    # A correction measured on a picture from before it would look like it did nothing.
+    from app.control.aligner import align
+    from tests.test_control import master_reference, target_for, true_error_px
+
+    client = make_sim("late-align", inverted=True, delay_script=[0.3, 0.9], move_noise=0.0, backlash=0.0)
+    ref, boxes = master_reference(client)
+    cal = await calibrate(client, 0.0, 3.0, Job(camera_id="late-align", kind="calibrate"))
+    assert client.motion_latency < 0.9
+    _, pan, tilt = client.state.presets["1"]
+    client.state.pose = [pan + 0.03, tilt - 0.02]  # about 42 px and 28 px off
+    outcome = await align(client, target_for(ref, boxes, cal, tolerance_px=4.0, settle_timeout=3.0),
+                          Job(camera_id="late-align", kind="align"), skip_goto=True)
+    assert outcome.status in {"aligned", "improved"}, (outcome.status, outcome.message, outcome.steps)
+    assert true_error_px(client) <= 6.0, (true_error_px(client), outcome.steps)

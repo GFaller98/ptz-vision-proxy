@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from app.camera.base import CameraClient
-from app.control.calibration import Calibration
+from app.control.calibration import Calibration, _motion_wait
 from app.control.jobs import Job
 from app.control.motion import move_by
 from app.control.settle import wait_until_still
@@ -126,12 +126,20 @@ def _err(d: np.ndarray) -> float:
     return float(max(abs(d[0]), abs(d[1])))
 
 
+VISIBLE_MOVE_PX = 4.0  # a predicted correction at least this large must show before its picture counts
+
+
 async def align(client: CameraClient, target: AlignTarget, job: Job, skip_goto: bool = False) -> AlignOutcome:
     cancel = job.cancel_token
     cal = target.calibration
 
-    async def still() -> np.ndarray:
-        return await wait_until_still(client, target.settle_min, target.settle_timeout, cancel)
+    async def still(moved_from: np.ndarray | None = None) -> np.ndarray:
+        # After a correction big enough to see, wait until the picture has moved and stopped. Trusting the
+        # measured latency alone takes a frame from before the move when pictures arrive late (re-encoders).
+        if moved_from is None:
+            return await wait_until_still(client, target.settle_min, target.settle_timeout, cancel)
+        return await wait_until_still(client, target.settle_min, target.settle_timeout, cancel, moved_from=moved_from,
+                                      motion_wait=_motion_wait(client, target.settle_timeout))
 
     async def revert(status: str, message: str, d: np.ndarray, d0: np.ndarray, steps: list, match: Match | None) -> AlignOutcome:
         job.update("Sending the camera back to its own preset…", level="warning")
@@ -242,11 +250,13 @@ async def align(client: CameraClient, target: AlignTarget, job: Job, skip_goto: 
         uncertain = allowance > 0.5 * tol
 
         job.update(f"Correction {iteration}: pan {command[0]:+.4f}, tilt {command[1]:+.4f}", 0.2 + 0.7 * iteration / target.max_iterations)
+        before = frame
         moves = await move_by(client, float(command[0]), float(command[1]))
         # What the motor really did: a client that rounds moves to whole steps reports it in last_move.
         reported = moves == 1 and getattr(client, "last_move", None) is not None
         made = np.array(client.last_move, dtype=float) if reported else command
-        frame = await still()
+        visible = float(np.linalg.norm(J @ made)) >= VISIBLE_MOVE_PX
+        frame = await still(before if visible else None)
         new_match = match_reference(target, match.ref, frame)
         if not new_match.measurement.ok:
             fallback, _ = match_best(target, frame)
