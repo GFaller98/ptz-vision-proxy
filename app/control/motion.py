@@ -10,6 +10,10 @@ The net movement is the wanted amount and the final approach always comes from t
 keeps the aligner's gear-slack (backlash) compensation valid: the two reversals cancel out.
 
 The limit is learned from the camera's own refusals, so nothing about a particular model is assumed.
+
+A camera with a move quantum (client.move_quantum > 0) moves only in whole steps of that size, so two
+steps cannot make a net move smaller than one. There a move below one quantum becomes one quantum, or
+nothing when it is below half of one.
 """
 
 import asyncio
@@ -44,6 +48,13 @@ async def move_by(client: CameraClient, pan: float, tilt: float) -> int:
     size = max(abs(pan), abs(tilt))
     if size == 0:
         return 0
+    quantum = float(getattr(client, "move_quantum", 0.0) or 0.0)
+    if quantum > 0 and size < quantum:
+        if size < quantum / 2:
+            return 0
+        scale = quantum / size  # the dominant axis becomes one quantum, the other keeps its proportion
+        pan, tilt = pan * scale, tilt * scale
+        size = quantum
     for _ in range(16):  # at most a handful in practice; only a camera that refuses every move uses them all
         minimum = _known_min(client)
         try:

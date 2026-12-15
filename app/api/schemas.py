@@ -2,6 +2,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.camera.drivers import get_driver
+
 
 def _check_url(value: str, schemes: tuple[str, ...], name: str) -> str:
     value = value.strip()
@@ -11,9 +13,10 @@ def _check_url(value: str, schemes: tuple[str, ...], name: str) -> str:
 
 
 class CameraConnection(BaseModel):
-    adapter_type: Literal["onvif", "simulation"] = "onvif"
+    # A driver id; "onvif" means tplink_tapo.
+    adapter_type: Literal["onvif", "tplink_tapo", "gwell_yoosee_a28b", "simulation"] = "onvif"
     onvif_host: str = Field(default="", max_length=255)
-    onvif_port: int = Field(default=2020, ge=1, le=65535)
+    onvif_port: int | None = Field(default=None, ge=1, le=65535)  # None: the driver's default port
     onvif_username: str = Field(default="", max_length=255)
     onvif_password: str = Field(default="", max_length=255)
     stream_url: str = ""
@@ -31,7 +34,10 @@ class CameraConnection(BaseModel):
 
     @model_validator(mode="after")
     def complete(self):
-        if self.adapter_type == "onvif":
+        driver = get_driver(self.adapter_type)
+        if self.onvif_port is None:
+            self.onvif_port = driver.info.default_onvif_port or 2020
+        if driver.info.needs_connection:
             missing = [label for label, value in (("camera IP address", self.onvif_host), ("username", self.onvif_username),
                                                   ("password", self.onvif_password)) if not value.strip()]
             if missing:
@@ -122,3 +128,14 @@ class LandmarkPatch(BaseModel):
 class SimulationIn(BaseModel):
     lighting: Literal["day", "night_color", "night_ir"] | None = None
     inverted: bool | None = None
+
+
+class VirtualPresetIn(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+
+    @field_validator("name")
+    @classmethod
+    def strip(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Please give the preset a name")
+        return value.strip()

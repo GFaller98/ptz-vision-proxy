@@ -178,3 +178,44 @@ async def test_cancel_interrupts_a_slow_picture_wait():
     with pytest.raises(JobCancelled):
         await waiter
     assert time.monotonic() - started < 0.2
+
+
+async def test_whole_step_camera_does_not_round_a_small_error_up_to_a_step(monkeypatch):
+    # Seen on a camera whose smallest move is about 78 px: a 5 px pan error was rounded up to one step on the
+    # pan axis while tilt was corrected, which left the view 72 px off in pan.
+    client = make_sim("quantum-align", seed=3, move_noise=0.0, backlash=0.0)
+    ref, boxes = master_reference(client)
+    cal = await calibrate(client, 0.0, 2.0, Job(camera_id="q", kind="calibrate"))
+    step = 0.04  # about 56 px at 1400 px per unit
+    client.move_quantum = step
+    cal.min_step = [step, step]
+    _, pan, tilt = client.state.presets["1"]
+    client.state.pose = [pan + 0.003, tilt + step]  # about 4 px off in pan, one whole step off in tilt
+    sent = []
+    original = client.relative_move
+
+    async def recording(p, t):
+        sent.append((p, t))
+        return await original(p, t)
+
+    monkeypatch.setattr(client, "relative_move", recording)
+    outcome = await align(client, target_for(ref, boxes, cal, tolerance_px=6.0), Job(camera_id="q", kind="align"),
+                          skip_goto=True)
+    assert sent, outcome.steps
+    assert all(p == 0 for p, _ in sent), sent  # the 4 px pan error is left alone
+    assert true_error_px(client) <= 10.0, (true_error_px(client), outcome.steps)
+
+
+async def test_whole_step_camera_leaves_an_error_below_half_a_step_alone():
+    client = make_sim("quantum-small", seed=3, move_noise=0.0, backlash=0.0)
+    ref, boxes = master_reference(client)
+    cal = await calibrate(client, 0.0, 2.0, Job(camera_id="q2", kind="calibrate"))
+    step = 0.04
+    client.move_quantum = step
+    cal.min_step = [step, step]
+    _, pan, tilt = client.state.presets["1"]
+    client.state.pose = [pan, tilt + 0.012]  # about 17 px off, a third of a step
+    outcome = await align(client, target_for(ref, boxes, cal, tolerance_px=6.0), Job(camera_id="q2", kind="align"),
+                          skip_goto=True)
+    assert outcome.status == "improved" and outcome.corrections == 0, (outcome.status, outcome.message)
+    assert "left as it is" in outcome.message

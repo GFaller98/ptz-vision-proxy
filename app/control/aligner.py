@@ -191,6 +191,7 @@ async def align(client: CameraClient, target: AlignTarget, job: Job, skip_goto: 
     def takeup(axis: int, direction: int) -> float:
         """Motor travel that a move in this direction loses before the picture moves (gear position known)."""
         return slack[axis] - gear[axis] if direction > 0 else gear[axis]
+    quantum = float(getattr(client, "move_quantum", 0.0) or 0.0)  # 0: the camera makes moves of any size
     growth = 0
     wobbles = 0
     wobble = max(3.0 * tol, 3.0 * cal.expected_precision_px)  # error band where the motor's scatter dominates
@@ -203,12 +204,23 @@ async def align(client: CameraClient, target: AlignTarget, job: Job, skip_goto: 
         for axis in range(2):
             if abs(u[axis]) < cal.min_step[axis]:
                 needed_px = abs(u[axis]) * float(np.linalg.norm(J[:, axis]))
-                u[axis] = np.sign(u[axis]) * cal.min_step[axis] if needed_px >= 0.5 * tol else 0.0
+                step_px = cal.min_step[axis] * float(np.linalg.norm(J[:, axis]))
+                # A camera that moves in whole steps cannot split one: rounding a small error up to a step only
+                # helps when the error is at least half a step, otherwise it lands further off than it was.
+                worth_it = needed_px >= 0.5 * tol and (not quantum or needed_px >= 0.5 * step_px)
+                u[axis] = np.sign(u[axis]) * cal.min_step[axis] if worth_it else 0.0
         if not np.any(u):
             break
         predicted = float(np.linalg.norm(J @ u))
         if predicted > MAX_STEP_FRACTION * width:
             u *= MAX_STEP_FRACTION * width / predicted
+        if quantum:
+            # The camera moves in whole steps: a smaller step would be lost, even if one step is a large move.
+            for axis in range(2):
+                if u[axis] and abs(u[axis]) < quantum:
+                    u[axis] = np.sign(u[axis]) * quantum if abs(u[axis]) >= quantum / 2 else 0.0
+            if not np.any(u):
+                break
         command = u.copy()
         allowance = 0.0  # extra px a step may land off because the slack state was unknown
         full_reversal = []  # axes whose step adds the whole slack: they measure it
@@ -226,7 +238,10 @@ async def align(client: CameraClient, target: AlignTarget, job: Job, skip_goto: 
         uncertain = allowance > 0.5 * tol
 
         job.update(f"Correction {iteration}: pan {command[0]:+.4f}, tilt {command[1]:+.4f}", 0.2 + 0.7 * iteration / target.max_iterations)
-        await move_by(client, float(command[0]), float(command[1]))
+        moves = await move_by(client, float(command[0]), float(command[1]))
+        # What the motor really did: a client that rounds moves to whole steps reports it in last_move.
+        reported = moves == 1 and getattr(client, "last_move", None) is not None
+        made = np.array(client.last_move, dtype=float) if reported else command
         frame = await still()
         new_match = match_reference(target, match.ref, frame)
         if not new_match.measurement.ok:
@@ -253,7 +268,7 @@ async def align(client: CameraClient, target: AlignTarget, job: Job, skip_goto: 
             if u[axis]:
                 direction = 1 if u[axis] > 0 else -1
                 moved = float(actual[axis]) * direction
-                travel = abs(float(command[axis]))
+                travel = abs(float(made[axis]))
                 if moved >= 0.3 * abs(u[axis]):
                     # The picture moved, so the slack is used up: the gears are engaged in this direction.
                     if axis in full_reversal:
@@ -291,9 +306,10 @@ async def align(client: CameraClient, target: AlignTarget, job: Job, skip_goto: 
             job.update("That step overshot; using smaller steps.", level="warning")
         # Learn from what the move really did (Broyden update), but never flip a direction. Only from steps
         # with no slack added: on those, a miss is the slack estimate's error, not the step size's.
-        if np.any(u) and np.allclose(command, u):
+        step = made if reported else u
+        if np.any(step) and np.allclose(command, u):
             observed = d_new - d
-            J_try = J + 0.5 * np.outer(observed - J @ u, u) / float(u @ u)
+            J_try = J + 0.5 * np.outer(observed - J @ step, step) / float(step @ step)
             same_signs = np.all(np.sign(np.diag(J_try)) == np.sign(np.diag(J)))
             det, det_try = np.linalg.det(J), np.linalg.det(J_try)
             if same_signs and np.sign(det) == np.sign(det_try) and abs(det_try) > 0.2 * abs(det):
@@ -303,6 +319,11 @@ async def align(client: CameraClient, target: AlignTarget, job: Job, skip_goto: 
         if _err(d) <= tol:
             return outcome(True, "aligned", f"Aligned to within {_err(d):.1f} px after {iteration} correction(s).", steps, match, frame)
 
+    if not steps:
+        # Every axis was below half of the smallest step the motor makes: any move would land further off.
+        return outcome(True, "improved",
+                       f"{_err(d):.1f} px from the saved spot, less than half of the smallest step the motor can "
+                       f"make; left as it is.", steps, match, frame)
     if _err(d) < _err(d0):
         return outcome(True, "improved",
                        f"Got to {_err(d):.1f} px from the saved spot (started at {_err(d0):.1f} px); "
