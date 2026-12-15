@@ -47,7 +47,9 @@ Frigate ──ONVIF──▶ PTZ Vision Proxy ──ONVIF──▶ camera
   only reliable hook).
 - **Calibration, not assumptions.** The camera makes about 30 small test moves (1–4 minutes) so the app can measure which way the
   motors move the picture (upside-down and "mixed" mountings are detected), how many pixels one unit moves, the gear
-  slack, the smallest possible step and how repeatable the motor is.
+  slack, the smallest possible step and how repeatable the motor is. It first times how long a move takes to show in
+  the pictures and waits at least that long after each move. A restream or a re-encoder (go2rtc, ffmpeg) can add
+  several seconds to the camera's own delay.
 - **Safe correction loop.** The loop stops when the view is within tolerance and never moves further than a safety
   limit. If the error grows, it reduces the gain; if that keeps happening, it sends the camera back to the preset.
   It never moves when the picture doesn't match a saved view.

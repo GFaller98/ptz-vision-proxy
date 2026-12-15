@@ -12,6 +12,7 @@ It reproduces what makes real cameras hard:
 
 import asyncio
 import datetime as dt
+import math
 import time
 from dataclasses import dataclass, field
 
@@ -38,6 +39,8 @@ class SimState:
     preset_error: float = 0.03  # max units a preset recall misses by
     continuous_speed: float = 0.15  # units per second at velocity 1.0
     lighting: str = "day"
+    picture_delay: float = 0.0  # seconds before a move shows in the pictures, like a restream; 0 = at once
+    shown: list[tuple[float, list[float]]] = field(default_factory=list)  # (time, pose) history for picture_delay
     pose: list[float] = field(default_factory=lambda: [0.0, 0.0])
     play: list[float] = field(default_factory=lambda: [0.0, 0.0])  # motor position inside the gear slack, 0..slack
     presets: dict[str, tuple[str, float, float]] = field(
@@ -105,7 +108,9 @@ class SimulatorCameraClient:
         _, pan, tilt = s.presets[token]
         rng = s.random()
         error = rng.uniform(-s.preset_error, s.preset_error, 2)
+        before = list(s.pose)
         s.pose = self._clamp([pan + error[0], tilt + error[1] * 0.5])
+        self._moved(before)
         s.play = [float(rng.choice([0.0, s.slack(0)])), float(rng.choice([0.0, s.slack(1)]))]  # approached from either side
         s.moves.append(("preset", token))
         await asyncio.sleep(0)
@@ -122,7 +127,9 @@ class SimulatorCameraClient:
                 actual.append(0.0)
                 continue
             actual.append(s.through_slack(axis, requested * (1 + rng.normal(0, s.move_noise))))
+        before = list(s.pose)
         s.pose = self._clamp([s.pose[0] + actual[0], s.pose[1] + actual[1]])
+        self._moved(before)
         s.moves.append(("relative", pan, tilt))
         await asyncio.sleep(0)
 
@@ -143,8 +150,29 @@ class SimulatorCameraClient:
         # Network/firmware latency makes short taps travel a random distance, like the real camera.
         elapsed = time.monotonic() - started + s.random().uniform(0.05, 0.35)
         travel = [s.through_slack(axis, v * s.continuous_speed * elapsed) if v else 0.0 for axis, v in enumerate((vx, vy))]
+        before = list(s.pose)
         s.pose = self._clamp([s.pose[0] + travel[0], s.pose[1] + travel[1]])
+        self._moved(before)
         s.continuous = None
+
+    def _moved(self, before: list[float]) -> None:
+        """Remember when the pose changed, so the pictures can show it picture_delay seconds later."""
+        s = self.state
+        if s.picture_delay <= 0:
+            return
+        if not s.shown or s.shown[-1][1] != before:
+            s.shown = [(-math.inf, before)]  # the pose was set directly: the pictures show it already
+        s.shown.append((time.monotonic(), list(s.pose)))
+
+    def shown_pose(self) -> list[float]:
+        """The pose the pictures show now: the real one, or an older one while a move is delayed."""
+        s = self.state
+        if s.picture_delay <= 0 or not s.shown or s.shown[-1][1] != s.pose:
+            return s.pose
+        cutoff = time.monotonic() - s.picture_delay
+        index = max(i for i, (at, _) in enumerate(s.shown) if at <= cutoff)
+        del s.shown[:index]
+        return s.shown[0][1]
 
     def _clamp(self, pose: list[float]) -> list[float]:
         max_pan = (WORLD_W - VIEW_W) / 2 / self.state.ppu(0) - 0.01
@@ -161,8 +189,9 @@ class SimulatorCameraClient:
         sign = -1 if s.inverted else 1
         # Upright: pan right => view moves right over the world => content moves left in the image.
         # ONVIF tilt up => view moves up over the world => content moves down in the image.
-        center_x = WORLD_W / 2 + sign * s.pose[0] * s.ppu(0)
-        center_y = WORLD_H / 2 - sign * s.pose[1] * s.ppu(1)
+        pose = self.shown_pose()
+        center_x = WORLD_W / 2 + sign * pose[0] * s.ppu(0)
+        center_y = WORLD_H / 2 - sign * pose[1] * s.ppu(1)
         matrix = np.float32([[1, 0, -(center_x - VIEW_W / 2)], [0, 1, -(center_y - VIEW_H / 2)]])
         view = cv2.warpAffine(world, matrix, (VIEW_W, VIEW_H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
         _draw_moving_trees(view, s.seed, center_x - VIEW_W / 2, center_y - VIEW_H / 2, s.random())

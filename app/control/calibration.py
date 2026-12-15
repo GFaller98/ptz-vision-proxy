@@ -1,5 +1,9 @@
 """Measure how this particular camera really moves.
 
+First it times how long a move takes to show in the pictures (the motion latency). The camera's own
+delay is only part of it: a restream or a re-encoder in the picture path adds seconds. Every later wait
+for a still picture needs that time, or it may take a frame from before the move.
+
 Nothing is assumed: not the direction (assuming it diverges on an upside-down Tapo),
 not the size of a step, not the motors' consistency, not the gear slack. For each axis:
 
@@ -17,16 +21,19 @@ not the size of a step, not the motors' consistency, not the gear slack. For eac
 """
 
 import datetime as dt
+import logging
 import math
+import time
 from dataclasses import asdict, dataclass
 
 import cv2
 import numpy as np
 
 from app.camera.base import CameraClient
+from app.control import settle
 from app.control.jobs import Job
 from app.control.motion import move_by
-from app.control.settle import wait_until_still
+from app.control.settle import DEFAULT_MOTION_LATENCY, seconds_until_motion, wait_until_still
 from app.vision.imaging import GRID_COLS, GRID_ROWS, structure, work_scale
 from app.vision.matcher import global_shift, tracking_score
 
@@ -35,6 +42,12 @@ MAX_SEARCH_MOVES = 14
 MAX_PROBE = 0.16
 MAX_REVERSAL = 0.4  # give up if the picture has not moved after this much reversed travel
 TRACKING_MIN = 0.25
+LATENCY_MOVE = 0.04  # pan move used to time the latency; large enough to see on every supported camera
+LATENCY_TIMEOUT = 12.0  # seconds to wait for that move to show before giving up on measuring
+LATENCY_FACTOR = 1.2  # the delay varies from move to move (4.4 to 4.6 s seen through a restream)
+LATENCY_POLLS = 3  # plus a few polling intervals: the measurement is only as fine as the polling
+
+logger = logging.getLogger(__name__)
 
 
 class CalibrationError(RuntimeError):
@@ -54,6 +67,9 @@ class Calibration:
     frame_height: int
     calibrated_at: str
     min_command: float = 0.0  # smallest move the camera accepts (0 = no limit seen); smaller ones go in two steps
+    # Seconds to wait for a move to show before a still picture counts (measured value plus margin).
+    # None: not measured, the driver's value applies.
+    motion_latency: float | None = None
 
     @property
     def J(self) -> np.ndarray:
@@ -102,6 +118,7 @@ class Calibration:
             "recommended_tolerance_px": self.recommended_tolerance_px,
             "overlay_cells": len(self.overlay_cells),
             "min_command_px": [round(self.min_command * px_per_unit[i], 1) for i in range(2)],
+            "motion_latency_s": round(self.motion_latency, 2) if self.motion_latency is not None else None,
         }
 
 
@@ -135,12 +152,68 @@ def _static_cells(a: np.ndarray, b: np.ndarray, dx: float, dy: float) -> tuple[n
 
 
 async def calibrate(client: CameraClient, settle_min: float, settle_timeout: float, job: Job) -> Calibration:
+    """Measure the camera. The measured motion latency is set on the client at once, so the rest of the
+    run already uses it; a run that fails or is cancelled puts the previous value back.
+    """
+    previous = float(getattr(client, "motion_latency", DEFAULT_MOTION_LATENCY))
+    try:
+        latency, frame = await _measure_latency(client, settle_min, settle_timeout, job)
+        calibration = await _calibrate_axes(client, settle_min, settle_timeout, job, frame)
+    except BaseException:
+        client.motion_latency = previous
+        raise
+    calibration.motion_latency = latency
+    return calibration
+
+
+async def _measure_latency(
+    client: CameraClient, settle_min: float, settle_timeout: float, job: Job
+) -> tuple[float | None, np.ndarray]:
+    """Time how long a pan move takes to show in the pictures, then move back.
+
+    Returns the latency to use (None if the move never showed) and a still frame at the starting view.
+    The time runs from sending the command, not from its answer: a camera that answers only after the
+    motor has run (an emulated move) would otherwise look faster than it is for short moves.
+
+    The value used is the measurement plus a margin, and it may be lower than the driver's value. A
+    value that is too low makes the next wait accept the picture from before the move; one that is too
+    high only slows down moves too small to see, because a visible move ends the wait as soon as it stops.
+    """
+    cancel = job.cancel_token
+    job.update("Calibrating: timing how long a move takes to show in the pictures…")
+    baseline = await wait_until_still(client, settle_min, settle_timeout, cancel)
+    amount = max(LATENCY_MOVE, 2 * float(getattr(client, "move_quantum", 0.0) or 0.0))
+    cancel.check()
+    sent_at = time.monotonic()
+    await move_by(client, amount, 0.0)
+    measured = await seconds_until_motion(client, baseline, sent_at, LATENCY_TIMEOUT, cancel)
+    latency = None
+    if measured is None:
+        current = float(getattr(client, "motion_latency", DEFAULT_MOTION_LATENCY))
+        message = (f"The test move did not show in the pictures within {LATENCY_TIMEOUT:.0f} s, so the motion "
+                   f"latency was not measured; keeping {current:.1f} s.")
+        logger.warning(message)
+        job.update(message, level="warning")
+    else:
+        latency = round(measured * LATENCY_FACTOR + LATENCY_POLLS * settle.POLL_INTERVAL, 2)
+        client.motion_latency = latency
+        job.update(f"A move shows in the pictures {measured:.1f} s after the command; "
+                   f"waiting up to {latency:.1f} s for moves too small to see.")
+    await wait_until_still(client, settle_min, settle_timeout, cancel)
+    cancel.check()
+    await move_by(client, -amount, 0.0)
+    frame = await wait_until_still(client, settle_min, settle_timeout, cancel)
+    return latency, frame
+
+
+async def _calibrate_axes(
+    client: CameraClient, settle_min: float, settle_timeout: float, job: Job, frame: np.ndarray
+) -> Calibration:
     cancel = job.cancel_token
 
     async def still() -> np.ndarray:
         return await wait_until_still(client, settle_min, settle_timeout, cancel)
 
-    frame = await still()
     height, width = frame.shape[:2]
     scale = work_scale(frame)
     state = {"s": structure(frame), "moves": 0}

@@ -769,6 +769,7 @@ async function renderCamera(cameraId) {
         <div><dt>Gear slack</dt><dd>${s.backlash_px[0]} / ${s.backlash_px[1]} px</dd></div>
         <div><dt>Smallest step</dt><dd>${s.min_step_px[0]} / ${s.min_step_px[1]} px</dd></div>
         <div><dt>Repeatability</dt><dd>${s.repeatability_px[0]} / ${s.repeatability_px[1]} px</dd></div>
+        ${s.motion_latency_s != null ? `<div><dt>Motion latency</dt><dd>${s.motion_latency_s} s</dd></div>` : ''}
         <div><dt>Calibrated</dt><dd>${ago(s.calibrated_at)}</dd></div>
       </dl>
       <p class="hint">Pairs of values are pan / tilt. ${notes.join(' ')}</p>

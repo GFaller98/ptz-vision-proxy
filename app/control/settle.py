@@ -98,3 +98,29 @@ async def wait_until_still(
             client.settled_sharpness = sharp
             return frame
     return frame
+
+
+async def seconds_until_motion(
+    client: CameraClient,
+    baseline: np.ndarray,
+    sent_at: float,
+    timeout_seconds: float,
+    cancel: CancelToken | None = None,
+) -> float | None:
+    """Seconds from sent_at (a monotonic time) until the picture first differs from the still baseline frame.
+
+    Polls frames until the whole picture has shifted by MOVING_SHIFT_PX or more. Returns None when no
+    shift shows within timeout_seconds. The time is taken when the moved frame arrives, so it includes
+    the frame's own transfer time.
+    """
+    async def wait(awaitable):
+        return await cancel.wait(awaitable) if cancel else await awaitable
+
+    still = _small(baseline)
+    while time.monotonic() - sent_at < timeout_seconds:
+        current = _small(await wait(client.snapshot()))
+        if current.shape != still.shape or camera_shift(still, current) >= MOVING_SHIFT_PX:
+            return time.monotonic() - sent_at
+        if POLL_INTERVAL > 0:
+            await wait(asyncio.sleep(POLL_INTERVAL))
+    return None

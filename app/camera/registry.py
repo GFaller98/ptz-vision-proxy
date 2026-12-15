@@ -36,8 +36,20 @@ def get_client(camera: Camera, credentials: CredentialService) -> CameraClient:
             profile_token=camera.profile_token,
         )
     client = driver.create_client(camera.id, connection)
+    apply_calibration(client, camera.calibration)
     _clients[camera.id] = (key, client)
     return client
+
+
+def apply_calibration(client: CameraClient, calibration: dict | None) -> None:
+    """Use the motion latency calibration measured instead of the driver's value.
+
+    Only new clients need this: calibration runs on the cached client and sets the value there itself.
+    Setting it on every get_client call would undo that while a calibration is running.
+    """
+    latency = (calibration or {}).get("motion_latency")
+    if latency is not None:
+        client.motion_latency = float(latency)
 
 
 def forget_client(camera_id: str) -> None:
