@@ -804,7 +804,7 @@ function openCameraSettings(camera, onSaved) {
       <div class="form-grid">
         <label>Name<input name="name" value="${esc(camera.name)}"></label>
         <label>Frigate proxy port<input name="proxy_port" type="number" value="${camera.proxy_port}"></label>
-        ${camera.adapter_type === 'onvif' ? `
+        ${camera.adapter_type !== 'simulation' ? `
         <label>Camera IP<input name="onvif_host" value="${esc(camera.onvif_host)}"></label>
         <label>ONVIF port<input name="onvif_port" type="number" value="${camera.onvif_port}"></label>
         <label>Username<input name="onvif_username" value="${esc(camera.onvif_username)}"></label>
@@ -825,7 +825,7 @@ function openCameraSettings(camera, onSaved) {
       step_gain: Number(d.step_gain), settle_min_seconds: Number(d.settle_min_seconds), settle_timeout_seconds: Number(d.settle_timeout_seconds),
       name: d.name, proxy_port: Number(d.proxy_port), enabled: f.enabled.checked,
     };
-    if (camera.adapter_type === 'onvif') {
+    if (camera.adapter_type !== 'simulation') {
       Object.assign(body, { onvif_host: d.onvif_host, onvif_port: Number(d.onvif_port), onvif_username: d.onvif_username });
       for (const key of ['onvif_password', 'stream_url', 'snapshot_url']) if (d[key]) body[key] = d[key];
     }

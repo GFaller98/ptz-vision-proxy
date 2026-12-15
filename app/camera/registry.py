@@ -1,8 +1,8 @@
 """One long-lived client per camera, rebuilt when the camera's settings change."""
 
 from app.camera.base import CameraClient
-from app.camera.onvif_client import OnvifCameraClient
-from app.camera.simulator import SimulatorCameraClient
+from app.camera.drivers import get_driver, resolve_driver_id
+from app.camera.drivers.base import ConnectionSettings
 from app.core.credentials import CredentialService
 from app.models import Camera
 
@@ -11,7 +11,7 @@ _clients: dict[str, tuple[tuple, CameraClient]] = {}
 
 def _fingerprint(camera: Camera) -> tuple:
     return (
-        camera.adapter_type, camera.onvif_host, camera.onvif_port, camera.onvif_username,
+        resolve_driver_id(camera.adapter_type), camera.onvif_host, camera.onvif_port, camera.onvif_username,
         camera.onvif_password_enc, camera.stream_url_enc, camera.snapshot_url_enc, camera.profile_token,
     )
 
@@ -23,10 +23,10 @@ def get_client(camera: Camera, credentials: CredentialService) -> CameraClient:
         return cached[1]
     if cached:
         _close(cached[1])  # connection details changed: let go of the old picture stream
-    if camera.adapter_type == "simulation":
-        client: CameraClient = SimulatorCameraClient(camera.id)
-    else:
-        client = OnvifCameraClient(
+    driver = get_driver(camera.adapter_type)
+    connection = ConnectionSettings()
+    if driver.info.needs_connection:
+        connection = ConnectionSettings(
             host=camera.onvif_host,
             port=camera.onvif_port,
             username=camera.onvif_username,
@@ -35,6 +35,7 @@ def get_client(camera: Camera, credentials: CredentialService) -> CameraClient:
             snapshot_url=credentials.decrypt(camera.snapshot_url_enc),
             profile_token=camera.profile_token,
         )
+    client = driver.create_client(camera.id, connection)
     _clients[camera.id] = (key, client)
     return client
 

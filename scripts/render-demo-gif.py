@@ -24,7 +24,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from app.camera.simulator import SimulatorCameraClient
+from app.camera.drivers.simulation.client import SimulatorCameraClient
 from app.control import motion, settle
 from app.control.aligner import AlignTarget, RefData, align, match_best
 from app.control.calibration import calibrate

@@ -2,6 +2,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.camera.drivers import get_driver
+
 
 def _check_url(value: str, schemes: tuple[str, ...], name: str) -> str:
     value = value.strip()
@@ -11,7 +13,7 @@ def _check_url(value: str, schemes: tuple[str, ...], name: str) -> str:
 
 
 class CameraConnection(BaseModel):
-    adapter_type: Literal["onvif", "simulation"] = "onvif"
+    adapter_type: Literal["onvif", "tplink_tapo", "simulation"] = "onvif"  # a driver id; "onvif" means tplink_tapo
     onvif_host: str = Field(default="", max_length=255)
     onvif_port: int = Field(default=2020, ge=1, le=65535)
     onvif_username: str = Field(default="", max_length=255)
@@ -31,7 +33,7 @@ class CameraConnection(BaseModel):
 
     @model_validator(mode="after")
     def complete(self):
-        if self.adapter_type == "onvif":
+        if get_driver(self.adapter_type).info.needs_connection:
             missing = [label for label, value in (("camera IP address", self.onvif_host), ("username", self.onvif_username),
                                                   ("password", self.onvif_password)) if not value.strip()]
             if missing:
