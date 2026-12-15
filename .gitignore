@@ -1,0 +1,48 @@
+# --- Secrets: never commit these ---
+.env
+.env.*
+!.env.example
+!deploy/.env.example
+*.pem
+*.key
+deploy.local.psd1
+
+# --- Runtime data (database, saved camera views, logs) ---
+# These contain pictures of your property and encrypted camera credentials.
+data/
+references/
+logs/
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+build/
+dist/
+
+# --- Tooling caches ---
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# --- Build / deploy artifacts ---
+*.tar
+*.tgz
+
+# --- Editors and OS ---
+.vscode/
+.idea/
+.claude/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini

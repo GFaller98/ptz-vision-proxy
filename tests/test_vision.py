@@ -1,0 +1,95 @@
+import numpy as np
+import pytest
+
+from app.camera.simulator import SimulatorCameraClient
+from app.vision import landmarks as lm
+from app.vision.imaging import structure
+from app.vision.lighting import describe
+from app.vision.matcher import LandmarkBox, measure
+
+
+def sim(camera_id="vision", **overrides):
+    overrides.setdefault("move_noise", 0.0)
+    overrides.setdefault("backlash", 0.0)
+    SimulatorCameraClient.reset(camera_id, **overrides)
+    return SimulatorCameraClient(camera_id)
+
+
+def frame_at(client, pan, tilt, lighting="day"):
+    client.state.pose = [pan, tilt]
+    client.state.lighting = lighting
+    return client.render()
+
+
+@pytest.mark.parametrize("inverted", [False, True])
+def test_simulator_physics_and_whole_image_measurement(inverted):
+    client = sim(inverted=inverted)
+    reference = frame_at(client, 0.0, 0.0)
+    current = frame_at(client, 0.02, 0.01)  # pan right, tilt up
+    result = measure(reference, current, [])
+    sign = -1 if inverted else 1
+    # Upright: panning right moves content LEFT; tilting up moves content DOWN.
+    assert result.ok
+    assert result.dx == pytest.approx(-sign * 0.02 * 1400, abs=1.5)
+    assert result.dy == pytest.approx(sign * 0.01 * 1400, abs=1.5)
+
+
+def test_landmarks_measure_accurately_across_lighting():
+    client = sim(inverted=True)
+    reference = frame_at(client, 0.0, 0.0, "day")
+    s = structure(reference)
+    picks = lm.suggest(s, count=3)
+    assert len(picks) == 3
+    boxes = [LandmarkBox(str(i), c.x, c.y, c.w, c.h) for i, c in enumerate(picks)]
+    for lighting in ("day", "night_color", "night_ir"):
+        current = frame_at(client, 0.03, -0.015, lighting)
+        result = measure((reference, s), current, boxes)
+        assert result.ok, (lighting, result.summary())
+        assert result.dx == pytest.approx(0.03 * 1400, abs=2.0), lighting
+        assert result.dy == pytest.approx(0.015 * 1400, abs=2.0), lighting
+
+
+def test_click_on_plain_fence_grows_or_is_rejected_but_post_is_good():
+    client = sim(inverted=False)
+    reference = frame_at(client, 0.0, 0.0)
+    s = structure(reference)
+    h, w = s.shape
+    # The fence band occupies world rows 0.42..0.62 of the world -> find a fence-only column in view.
+    row = 0.5
+    fence = lm.auto_region(s, 0.35, row)
+    assert fence.badge in {"yellow", "red"} or fence.w > lm.SIZES[0] / w + 1e-6
+    clock = lm.auto_region(s, 0.08, 0.04, overlay_cells=[0, 1, 2])
+    assert clock.badge == "red" and "clock" in clock.reason
+
+
+def test_unrelated_view_is_not_trusted():
+    client = sim()
+    reference = frame_at(client, 0.0, 0.0)
+    elsewhere = frame_at(client, 0.6, 0.0)
+    s = structure(reference)
+    boxes = [LandmarkBox(str(i), c.x, c.y, c.w, c.h) for i, c in enumerate(lm.suggest(s, count=3))]
+    assert not measure((reference, s), elsewhere, boxes).ok
+
+
+def test_lighting_labels():
+    client = sim()
+    assert describe(frame_at(client, 0, 0, "day"))["label"] == "Daylight"
+    assert describe(frame_at(client, 0, 0, "night_ir"))["infrared"] is True
+    assert describe(frame_at(client, 0, 0, "night_color"))["label"] == "Night (lamps)"
+    assert np.isfinite(describe(frame_at(client, 0, 0, "day"))["brightness"])
+
+
+def test_moving_leaves_are_rejected_with_a_stability_frame():
+    from app.camera.simulator import VIEW_H, VIEW_W, WORLD_H, WORLD_W, tree_rects
+
+    client = sim(inverted=False)
+    first, second = frame_at(client, 0, 0), frame_at(client, 0, 0)
+    s1, s2 = structure(first), structure(second)
+    left, top = (WORLD_W - VIEW_W) / 2, (WORLD_H - VIEW_H) / 2
+    centres = [((tx - left + tw / 2) / VIEW_W, (ty - top + th / 3) / VIEW_H) for tx, ty, tw, th in tree_rects(7)]
+    centres = [(x, y) for x, y in centres if 0.1 < x < 0.9 and 0.1 < y < 0.9]
+    assert centres, "seed 7 should put a tree in view"
+    leaves = lm.auto_region(s1, *centres[0], s_stable=s2)
+    assert leaves.badge == "red" and "moment" in leaves.reason
+    for pick in lm.suggest(s1, 3, s_stable=s2):
+        assert pick.stability >= 0.75

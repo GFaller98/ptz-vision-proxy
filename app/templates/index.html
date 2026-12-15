@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PTZ Vision Proxy</title>
+  <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css?v={{ asset_version }}">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#/"><img class="logo" src="/static/logo.svg" alt="">PTZ Vision Proxy</a>
+    <nav id="crumbs" class="crumbs"></nav>
+    <form method="post" action="/logout"><button class="ghost small">Sign out</button></form>
+  </header>
+  <main id="app" class="page"><p class="muted">Loading…</p></main>
+  <div id="modal-root"></div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <footer class="site-footer">
+    <span title="{{ 'Build ' ~ build if build != 'dev' else 'Development build' }}">PTZ Vision Proxy v{{ app_version }}</span>
+    <span class="sep" aria-hidden="true">·</span>
+    <span>Envisioned by <a href="mailto:contato@gfaller.dev">GFaller.dev</a></span>
+  </footer>
+  <script src="/static/app.js?v={{ asset_version }}"></script>
+</body>
+</html>

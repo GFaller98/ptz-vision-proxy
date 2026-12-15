@@ -1,0 +1,23 @@
+# Runtime dependencies live in requirements.txt (used by the Dockerfile).
+# Keep `version` equal to app/__init__.py's __version__ (a test checks it).
+[project]
+name = "ptz-vision-proxy"
+version = "2.0.0"
+description = "Visual snap-back for imprecise ONVIF PTZ cameras, as a transparent ONVIF proxy for Frigate"
+requires-python = ">=3.12"
+license = "MIT"
+readme = "README.md"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501", "B008"]

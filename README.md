@@ -1,0 +1,330 @@
+# PTZ Vision Proxy
+
+**Visual snap-back for cheap PTZ cameras.** Affordable pan/tilt cameras (TP-Link Tapo and similar) never return to a
+preset at exactly the same spot: every recall lands a few pixels off, and the error is different each time.
+PTZ Vision Proxy sits between [Frigate](https://frigate.video) and the camera. When a preset is called, it compares
+the live picture with a view you saved and nudges the camera until the two match, in daylight, at night under
+street lamps, and in infrared.
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
+![Docker](https://img.shields.io/badge/runs%20in-Docker-2496ED.svg)
+
+![How it works: Frigate calls a preset, the camera stops 41 px off the saved view, PTZ Vision Proxy finds the landmarks with machine vision and corrects the camera to within 1 px in two moves](docs/how-it-works.gif)
+
+*A real run of the app's calibration and correction code on its built-in simulated camera: the preset recall misses
+by 41 px, the proxy matches the live picture to the saved view and corrects it in two moves. Rendered by
+[`scripts/render-demo-gif.py`](scripts/render-demo-gif.py); only the frames between moves are interpolated.*
+
+```
+Frigate ──ONVIF──▶ PTZ Vision Proxy ──ONVIF──▶ camera
+                         │ GotoPreset? → let it through, then look at the picture and correct
+                         └ everything else (manual pan/tilt, status, profiles…) → passed straight through
+```
+
+## Contents
+
+- [Features](#features)
+- [Screenshots](#screenshots)
+- [Tested hardware](#tested-hardware)
+- [Quick start (no camera needed)](#quick-start-no-camera-needed)
+- [Installation with a real camera](#installation-with-a-real-camera)
+- [Configuration](#configuration)
+- [Deploying to a home-lab server](#deploying-to-a-home-lab-server)
+- [Security](#security)
+- [Known limitations](#known-limitations)
+- [Development](#development)
+- [License](#license)
+
+## Features
+
+- **Transparent ONVIF proxy.** Frigate talks to the proxy exactly as it would talk to the camera, with the camera's
+  own username and password. Every request is forwarded unchanged, so manual pan/tilt, autotracking and presets keep
+  working. When the request is `GotoPreset`, alignment starts after the camera has moved. Presets called from
+  Frigate's UI *and* its API are covered (Frigate's UI preset buttons don't go through MQTT, so an ONVIF proxy is the
+  only reliable hook).
+- **Calibration, not assumptions.** The camera makes about 30 small test moves (1–4 minutes) so the app can measure which way the
+  motors move the picture (upside-down and "mixed" mountings are detected), how many pixels one unit moves, the gear
+  slack, the smallest possible step and how repeatable the motor is.
+- **Safe correction loop.** The loop stops when the view is within tolerance and never moves further than a safety
+  limit. If the error grows, it reduces the gain; if that keeps happening, it sends the camera back to the preset.
+  It never moves when the picture doesn't match a saved view.
+- **Lighting-robust matching.** Matching uses edge structure rather than colour or brightness. Save one view per
+  lighting condition (daylight, night with lamps, infrared); the best-matching view is used automatically. When the
+  app sees new lighting, it offers that picture as a suggested view for you to approve.
+- **Click-to-map landmarks.** Click a fixed object (a post, sign, mailbox or corner). The app picks the area around it
+  and grades it green, yellow or red with a reason. It rejects repeating patterns, plain areas, the on-screen clock
+  and things that move between two frames, such as leaves.
+- **At-a-glance overview with one-click correction.** The home page measures how far each camera is from its
+  preset right now. When a camera has drifted, **Correct now** nudges it back from where it is; when it is too far off
+  to correct in place, **Re-send to preset** recalls the preset and aligns again.
+- **Ignore areas.** Paint over trees, sky or a busy street so they are never used for matching.
+- **Consistent taps (optional).** A short tap on Frigate's arrows becomes one fixed-size move instead of a move whose
+  length depends on network delay. Holding an arrow still moves normally.
+- **Activity log.** Every calibration, alignment and saved view is recorded per camera, with the measured error.
+- **Built-in simulator.** A physically honest simulated PTZ camera (imprecise motors, gear slack, upside-down mount,
+  timestamp overlay, wind-blown trees, three lighting modes) so you can try the whole app without hardware.
+- **Encrypted credentials.** Camera passwords and stream URLs are stored encrypted (Fernet) in a local SQLite file.
+
+## Screenshots
+
+| Cameras overview | Camera page |
+| --- | --- |
+| [![Cameras overview with live alignment status](docs/screenshots/cameras.png)](docs/screenshots/cameras.png) | [![Camera page with calibration, presets, Frigate snippet and activity log](docs/screenshots/camera.png)](docs/screenshots/camera.png) |
+| How far each camera is from its preset right now, with one-click **Correct now**. | Step-by-step checklist: connection, calibration, presets, Frigate. |
+
+| Preset set-up | Add a camera |
+| --- | --- |
+| [![Preset set-up with landmarks and saved views](docs/screenshots/preset.png)](docs/screenshots/preset.png) | [![Add-camera form](docs/screenshots/add-camera.png)](docs/screenshots/add-camera.png) |
+| Saved view with graded landmarks, one view per lighting condition. | Test the ONVIF connection and picture before saving. |
+
+*Screenshots show the built-in simulated camera.*
+
+## Tested hardware
+
+| Component | Tested with | Notes |
+| --- | --- | --- |
+| Camera | **TP-Link Tapo TC40** | ONVIF port 2020, `stream1` RTSP. |
+| Camera | **TP-Link Tapo C500** | ONVIF port 2020, `stream1` RTSP. |
+| NVR | **Frigate** (latest stable release, December 2026) | Cameras configured with `onvif:` pointing at the proxy. |
+| Host | Docker on a Linux x86-64 home-lab server; Docker Desktop on Windows 11 | `linux/arm64` (Raspberry Pi) images can be built but have not been tested. |
+
+The test cameras were mounted in their factory (upside-down) orientation, where pan behaves normally but
+tilt is reversed. Calibration measures this per camera, so any mounting works.
+
+**Other cameras.** Any ONVIF camera that supports `RelativeMove` and offers an RTSP stream (or an HTTP snapshot URL)
+should work, because the app measures the camera's behaviour instead of assuming it. Only the models above have been
+tested; reports for other cameras are welcome.
+
+Measured Tapo quirks the app handles: `RelativeMove` is refused unless the move is larger than 0.01 units; pan moves
+about 4,500 px per unit and tilt about 1,300 px per unit at 1920 px wide; gear slack is noticeable on tilt; the move
+only shows in the RTSP stream 1.1–1.8 s after the command and the picture stays blurry for 1–3 s afterwards.
+
+## Quick start (no camera needed)
+
+You need [Docker](https://docs.docker.com/get-docker/) with Compose.
+
+```bash
+git clone https://github.com/GFaller98/ptz-vision-proxy.git
+cd ptz-vision-proxy
+cp .env.example .env
+```
+
+Edit `.env` and set at least these three values (see [Configuration](#configuration)):
+
+```bash
+# generate the encryption key
+docker run --rm python:3.12-slim sh -c "pip install -q cryptography && python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'"
+```
+
+- `MASTER_ENCRYPTION_KEY` — the key printed above
+- `ADMIN_PASSWORD` — at least 12 characters
+- `ADMIN_SESSION_SECRET` — any long random string (at least 24 characters)
+
+Then start it:
+
+```bash
+docker compose up -d --build
+```
+
+Open <http://localhost:8080>, sign in, click **Add camera** and tick **Use a simulated camera**. The simulator is
+enabled by `ENABLE_SIMULATION=true` in `.env.example`; set it to `false` once you use real cameras.
+
+## Installation with a real camera
+
+### 1. Prepare the camera
+
+- **Tapo:** in the Tapo app, open *Camera settings → Advanced settings → Camera Account* and create a username and
+  password. This account is used for both ONVIF (port **2020**) and RTSP.
+- Create the presets you want (in the Tapo app or Frigate).
+- Give the camera a fixed IP address (DHCP reservation in your router).
+
+### 2. Add the camera
+
+Open the web interface and click **Add camera**:
+
+| Field | What to enter |
+| --- | --- |
+| Camera IP address / ONVIF port | The camera's IP, port `2020` for Tapo. |
+| Username / Password | The camera account from step 1. |
+| RTSP stream URL | `rtsp://USER:PASS@CAMERA-IP:554/stream1` (main, high-resolution stream). |
+| Snapshot URL (optional, recommended) | If Frigate's go2rtc already restreams the camera: `http://FRIGATE-HOST:1984/api/frame.jpeg?src=CAMERA-NAME`. Pictures then take a fraction of a second and no extra connection to the camera is opened. |
+| Proxy port | The port Frigate will use for this camera, one per camera, in the published range (2000–2009 by default). |
+
+Press **Test connection**, then **Save camera**.
+
+### 3. Follow the checklist on the camera page
+
+1. **Calibration.** Pick a preset that shows a detailed, still scene and press *Calibrate now* (1–4 minutes). Then
+   press *Use recommended … px* to set the tolerance.
+2. **Presets.** For each preset, choose *Set up*, point the camera exactly where you want it with the arrow buttons,
+   and press *Save this view*. Check the suggested landmarks, click one or two more fixed objects if you like, and use
+   *Ignore areas* for trees, sky or a busy street.
+3. **Night.** At night (lamps or infrared), go to the preset, use the arrows to put the view on the exact spot, and
+   press *Add view for the current lighting*. The line-up screen overlays the saved view so you can confirm it sits
+   exactly on top. Alternatively, let the app collect suggested views and approve them later.
+4. **Test.** Use *Go + align* and *Check without moving*. The home page also shows each camera's live offset and a
+   *Correct now* button when it has drifted.
+
+### 4. Point Frigate at the proxy
+
+Copy the YAML shown in step 4 of the camera page into your Frigate config. Only the `onvif` section changes; keep
+your existing `ffmpeg`/`detect` settings, which still talk to the camera directly:
+
+```yaml
+cameras:
+  front_yard:
+    onvif:
+      host: 192.168.1.20      # the machine running PTZ Vision Proxy, not the camera
+      port: 2000              # this camera's proxy port
+      user: CAMERA-USER       # the camera's own ONVIF account
+      password: CAMERA-PASSWORD
+```
+
+Restart Frigate. Presets called from Frigate's UI or API are now fine-aligned automatically, and the camera page's
+activity log shows every alignment. To turn alignment off for one preset, untick *Fine-align when Frigate selects
+this preset*; Frigate's requests then pass straight through.
+
+## Configuration
+
+### Environment variables (`.env`)
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `MASTER_ENCRYPTION_KEY` | — (required) | Fernet key that encrypts camera passwords and URLs in the database. **Back it up**: without it the stored camera credentials cannot be read. |
+| `ADMIN_USERNAME` | `admin` | Web interface user name. |
+| `ADMIN_PASSWORD` | — (required, ≥ 12 chars) | Web interface password. |
+| `ADMIN_SESSION_SECRET` | — (required, ≥ 24 chars) | Signs the login cookie. Changing it signs everyone out. |
+| `ENABLE_SIMULATION` | `false` | Allows adding simulated cameras. |
+| `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR`. |
+| `DATABASE_URL` | `sqlite:////data/ptzvision.db` | SQLite database location inside the container. |
+| `REFERENCES_DIR` | `/references` | Where saved views (JPEG) are stored. |
+| `LOG_DIR` | `/logs` | Where the JSON-lines log file is written. |
+
+### Ports and volumes
+
+| Item | Purpose |
+| --- | --- |
+| `8080` | Web interface. Change the left side of the mapping in `docker-compose.yml` if it's taken. |
+| `2000–2009` | ONVIF proxy ports for Frigate, one per camera. Left and right side must be identical, because the app tells Frigate the port it listens on. Widen the range for more than ten cameras. |
+| `./data` | SQLite database (cameras, presets, calibration, activity). |
+| `./references` | Saved views. |
+| `./logs` | `ptz-vision-proxy.jsonl` log file. |
+
+### Per-camera settings (camera page → *Settings*)
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Tolerance (px) | 6 | Alignment stops when the view is this close to the saved spot. Calibration recommends a value based on the measured motor precision. |
+| Safety limit (% of width) | 15 % | The view may never be moved further than this from the saved spot. |
+| Max corrections | 8 | Correction moves per alignment before giving up. |
+| Step gain | 0.75 | Fraction of the measured error corrected per move. Lower is slower but steadier. |
+| Settle: minimum wait (s) | 0.8 | Minimum wait after a move before the picture is trusted. |
+| Settle: give up after (s) | 10 | Maximum wait for the picture to become still and sharp again. |
+| Consistent taps | off | Turns a short tap on Frigate's arrows into one fixed-size move. |
+| Tap step (px) / Tap window (ms) | 40 / 250 | Size of that move, and how short a press counts as a tap. |
+
+## Deploying to a home-lab server
+
+The plain `docker compose up -d --build` from the quick start works on any Docker host. If you build on a Windows PC
+and run on a separate server managed by [Dockge](https://github.com/louislam/dockge), without a registry,
+`scripts/push-image-to-server.ps1` automates it: it builds the image, copies it over SSH, restarts the stack, checks
+that the new version answers on `/api/health`, and rolls back by itself if it doesn't.
+
+**Once, on the server (Dockge):**
+
+1. Create a stack named `ptz-vision-proxy`. Paste `deploy/compose.yml` into the compose editor and
+   `deploy/.env.example` into the .env editor, then fill in the .env. When moving from another machine, copy
+   `MASTER_ENCRYPTION_KEY`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` and `ADMIN_SESSION_SECRET` from that machine's `.env`:
+   the camera passwords in the database are encrypted with that key.
+2. **Save without deploying** (the image is not on the server yet).
+3. `sudo chmod 600 /opt/stacks/ptz-vision-proxy/.env` (adjust to your Dockge stacks folder).
+
+**On the PC (PowerShell, in the project folder):** optionally save your server details in `deploy.local.psd1`
+(ignored by git) so you don't have to type them every time:
+
+```powershell
+@{
+    RemoteHost           = "192.168.1.50"
+    RemoteUser           = "me"
+    RemoteStackDirectory = "/opt/stacks/ptz-vision-proxy"
+    # KeyFilePath        = "C:\Users\me\.ssh\id_ed25519"   # default: ~\.ssh\id_ed25519
+    # Platform           = "linux/arm64"                    # for a Raspberry Pi
+}
+```
+
+Then:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\push-image-to-server.ps1 -CopyData   # first time: also moves data\ and references\ (stops the local app)
+powershell -ExecutionPolicy Bypass -File .\scripts\push-image-to-server.ps1             # every later update
+powershell -ExecutionPolicy Bypass -File .\scripts\push-image-to-server.ps1 -Rollback   # back to the version before (run again to undo)
+```
+
+Every option can also be given on the command line (`-RemoteHost`, `-RemoteUser`, `-RemoteStackDirectory`,
+`-KeyFilePath`, `-Platform`). `sudo` asks for your server password in the same window. `-CopyData` refuses to
+overwrite a stack that already has a database. Before every update the database is copied to `data/backups/` on the
+server (the last 10 are kept).
+
+Afterwards, open `http://SERVER-IP:8080`, copy the Frigate YAML from the camera page again (it now names the server)
+and restart Frigate.
+
+## Security
+
+- The web interface and the proxy ports are meant for your **local network only**. Don't expose them to the
+  internet; use a VPN for remote access.
+- The proxy does not add or remove authentication: the camera itself still checks the ONVIF credentials Frigate
+  sends.
+- Camera passwords and stream URLs are stored encrypted with `MASTER_ENCRYPTION_KEY`. Keep `.env` private
+  (`chmod 600`) and never commit it; `.gitignore` already excludes it, along with `data/`, `references/` and `logs/`,
+  which contain pictures of your property.
+- The provided compose files run the container as an unprivileged user; `deploy/compose.yml` additionally uses a
+  read-only filesystem with all capabilities dropped.
+
+Found a vulnerability? Please follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
+
+## Known limitations
+
+- Alignment corrects the small misses of a preset recall. If the camera lands far from the saved view (more than
+  roughly 5 % of the frame width), matching can fail with "landmarks disagree"; the app then sends the camera back
+  to the preset instead of guessing.
+- Scenes that are mostly sky, plain walls or moving foliage give the matcher little to work with. Use landmarks on
+  fixed objects and *Ignore areas* for the rest.
+- One instance should drive a camera at a time; don't run two copies against the same cameras.
+
+## Development
+
+There is no local Python requirement; everything runs in Docker:
+
+```bash
+docker build --target dev -t ptz-vision-proxy:dev .
+docker run --rm -v "$PWD:/app" -w /app ptz-vision-proxy:dev pytest -q
+docker run --rm -v "$PWD:/app" -w /app ptz-vision-proxy:dev ruff check app tests
+```
+
+The tests use the simulated camera to check that alignment converges, and that a wrong-direction calibration is
+caught and reverted instead of overshooting.
+
+The release number lives in `app/__init__.py` (`__version__`) and `pyproject.toml` (a test keeps them equal). It is
+shown in the page footer and returned by `GET /api/health` as `app_version`; `version` there is the image build id.
+
+| Path | What it does |
+| --- | --- |
+| `app/proxy/passthrough.py` | Per-camera ONVIF pass-through; intercepts `GotoPreset`, tap nudge |
+| `app/control/calibration.py` | Measures direction, scale, backlash, min step, on-screen clock |
+| `app/control/aligner.py` | Correction loop with all safety rules |
+| `app/control/references.py` | Saved views and landmarks |
+| `app/vision/` | Structure image, matching, landmark grading, lighting |
+| `app/camera/` | ONVIF client, persistent RTSP reader, simulator |
+| `app/api/routes.py`, `app/static/` | Web API and interface |
+| `scripts/render-demo-gif.py` | Renders `docs/how-it-works.gif` from a simulated run |
+
+Contributions are welcome: open an issue describing the camera and the problem, or a pull request with tests.
+
+## License
+
+[MIT](LICENSE) — free to use, modify and distribute, including commercially.
+
+---
+
+Envisioned by [GFaller.dev](mailto:contato@gfaller.dev).

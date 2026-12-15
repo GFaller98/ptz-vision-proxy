@@ -1,0 +1,44 @@
+# PTZ Vision Proxy — Dockge stack.
+#
+# Paste this into Dockge's compose editor and deploy/.env.example (filled in) into its .env editor.
+# The image is built on the PC and uploaded by scripts/push-image-to-server.ps1; it is never pulled.
+# data/, references/ and logs/ live next to this file in the stack folder.
+
+services:
+  ptz-vision-proxy:
+    image: ${PTZ_IMAGE:-ptz-vision-proxy:latest}
+    # Local tag loaded by the push script; never pull it by name.
+    pull_policy: never
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TZ: ${TZ:-UTC}
+    ports:
+      # Web interface. Change the left number if 8080 is taken on the server.
+      - "${PTZ_WEB_PORT:-8080}:8080"
+      # Frigate talks ONVIF to these, one port per camera. Left and right must stay the same:
+      # the camera page shows Frigate the port the proxy listens on.
+      - "2000-2009:2000-2009"
+    volumes:
+      - ./data:/data
+      - ./references:/references
+      - ./logs:/logs
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,nosuid,nodev
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    mem_limit: ${PTZ_MEM_LIMIT:-1g}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s

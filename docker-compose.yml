@@ -1,0 +1,21 @@
+services:
+  ptz-vision-proxy:
+    build:
+      context: .
+      target: runtime
+    image: ptz-vision-proxy:latest
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8080:8080"            # web interface
+      - "2000-2009:2000-2009"  # Frigate proxy ports, one per camera (pick proxy ports in this range)
+    volumes:
+      - ./data:/data
+      - ./references:/references
+      - ./logs:/logs
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s

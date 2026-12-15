@@ -1,0 +1,17 @@
+# Only app/ and requirements.txt go into the image; keep secrets and data out of the build context.
+.env
+.env.*
+data/
+references/
+logs/
+tests/
+docs/
+deploy/
+scripts/
+.ruff_cache/
+.pytest_cache/
+**/__pycache__/
+*.tar
+*.tgz
+deploy.local.psd1
+*.md
