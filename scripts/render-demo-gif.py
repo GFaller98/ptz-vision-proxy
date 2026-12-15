@@ -239,8 +239,8 @@ async def main():
         last = n == len(moves)
         if last and err is not None and err <= TOLERANCE:
             add(compose(pic, "4", f"On target: {err:.1f} px from the saved view",
-                        f"Done in {len(moves)} correction{'s' if len(moves) != 1 else ''} — "
-                        "day, night and infrared.",
+                        f"Done in {len(moves)} correction{'s' if len(moves) != 1 else ''}. "
+                        "The same works under lamps and in infrared.",
                         err=err, match=match, boxes=boxes, show_target=True), 4200)
         else:
             add(compose(pic, "3", f"{caption}: now {err:.1f} px off",
