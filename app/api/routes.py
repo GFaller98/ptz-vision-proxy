@@ -15,9 +15,10 @@ from sqlalchemy.orm import Session
 
 from app import __version__
 from app.api import schemas
-from app.camera.onvif_client import OnvifCameraClient
+from app.camera.drivers import DRIVERS, get_driver, resolve_driver_id
+from app.camera.drivers.base import ConnectionSettings
+from app.camera.drivers.simulation.client import SimulatorCameraClient
 from app.camera.registry import forget_client, get_client
-from app.camera.simulator import SimulatorCameraClient
 from app.config import get_settings
 from app.control.aligner import match_best
 from app.control.calibration import Calibration
@@ -34,6 +35,7 @@ from app.control.references import (
     rebase_master,
     revalidate_landmarks,
     save_reference,
+    stable_path,
     suggest_landmarks,
 )
 from app.core.events import record_event
@@ -95,7 +97,7 @@ def preset_out(preset: Preset) -> dict:
     else:
         setup = "ready"
     return {
-        "id": preset.id, "camera_id": preset.camera_id, "token": preset.token, "name": preset.name,
+        "id": preset.id, "camera_id": preset.camera_id, "token": preset.token, "name": preset.name, "kind": preset.kind,
         "alignment_enabled": preset.alignment_enabled, "setup": setup,
         "references": len(active), "suggested_references": len(suggested), "landmarks": len(usable_landmarks),
         "lighting_labels": sorted({r.label for r in active}),
@@ -107,8 +109,11 @@ def preset_out(preset: Preset) -> dict:
 def camera_out(camera: Camera, with_presets: bool = False) -> dict:
     cal = Calibration.from_dict(camera.calibration)
     job = jobs.current(camera.id)
+    driver = get_driver(camera.adapter_type)
     data = {
         "id": camera.id, "name": camera.name, "enabled": camera.enabled, "adapter_type": camera.adapter_type,
+        "driver": resolve_driver_id(camera.adapter_type), "driver_label": driver.info.label,
+        "presets_mode": driver.capabilities.presets,
         "onvif_host": camera.onvif_host, "onvif_port": camera.onvif_port, "onvif_username": camera.onvif_username,
         "stream_url": credentials.redact_url(credentials.decrypt(camera.stream_url_enc)),
         "snapshot_url": credentials.redact_url(credentials.decrypt(camera.snapshot_url_enc)),
@@ -184,7 +189,8 @@ async def _sync_presets(db: Session, camera: Camera) -> list[str]:
     existing = {p.token: p for p in camera.presets}
     for info in found:
         if info.token in existing:
-            existing[info.token].name = info.name
+            if existing[info.token].kind == "native":  # never touch a preset saved in this app
+                existing[info.token].name = info.name
         else:
             db.add(Preset(camera_id=camera.id, token=info.token, name=info.name))
     db.commit()
@@ -192,8 +198,12 @@ async def _sync_presets(db: Session, camera: Camera) -> list[str]:
     warnings = []
     if not capabilities.relative_move:
         warnings.append("The camera does not advertise RelativeMove; corrections may not work.")
-    if not found:
-        warnings.append("The camera has no presets yet. Create them in the Tapo app, then press “Reload presets”.")
+    if get_driver(camera.adapter_type).capabilities.presets == "virtual":
+        if not camera.presets:
+            warnings.append("This camera keeps no presets of its own. Point it with Frigate's PTZ controls, then use "
+                            "“Save current view as preset” on the camera page.")
+    elif not found:
+        warnings.append("The camera has no presets yet. Create them in the camera's app, then press “Reload presets”.")
     return warnings
 
 
@@ -209,16 +219,26 @@ async def ui_settings() -> dict:
     return {"simulation_enabled": get_settings().enable_simulation}
 
 
+@router.get("/drivers", dependencies=admin)
+async def list_drivers() -> list[dict]:
+    simulation = get_settings().enable_simulation
+    return [driver.as_dict() for driver in DRIVERS.values() if simulation or not driver.info.simulated]
+
+
 @router.post("/cameras/test", dependencies=admin)
 async def test_connection(payload: schemas.CameraConnection) -> dict:
-    if payload.adapter_type == "simulation":
+    driver = get_driver(payload.adapter_type)
+    if not driver.info.needs_connection:
         return {"onvif": {"ok": True, "message": "Simulated camera"}, "image": {"ok": True, "message": "Simulated image"}}
-    client = OnvifCameraClient(payload.onvif_host, payload.onvif_port, payload.onvif_username, payload.onvif_password,
-                               payload.stream_url, payload.snapshot_url, persistent_stream=False)
+    connection = ConnectionSettings(payload.onvif_host, payload.onvif_port, payload.onvif_username, payload.onvif_password,
+                                    payload.stream_url, payload.snapshot_url)
+    client = driver.create_client("", connection, persistent_stream=False)
     result: dict = {}
     try:
         _, capabilities, presets = await asyncio.wait_for(client.discover(), timeout=20)
-        result["onvif"] = {"ok": True, "message": f"Connected. {len(presets)} preset(s) found.",
+        found = ("Connected. Presets for this camera are saved in this app." if driver.capabilities.presets == "virtual"
+                 else f"Connected. {len(presets)} preset(s) found.")
+        result["onvif"] = {"ok": True, "message": found,
                            "presets": [p.name for p in presets], "capabilities": capabilities.as_dict()}
     except Exception as exc:
         result["onvif"] = {"ok": False, "message": f"Could not talk to the camera over ONVIF: {exc or type(exc).__name__}"}
@@ -238,7 +258,7 @@ async def list_cameras(db: Session = Depends(get_db)) -> list[dict]:
 
 @router.post("/cameras", status_code=201, dependencies=admin)
 async def create_camera(payload: schemas.CameraCreate, db: Session = Depends(get_db)) -> dict:
-    if payload.adapter_type == "simulation" and not get_settings().enable_simulation:
+    if get_driver(payload.adapter_type).info.simulated and not get_settings().enable_simulation:
         raise HTTPException(400, "Simulation is disabled on this server")
     camera = Camera(
         name=payload.name.strip(), adapter_type=payload.adapter_type, onvif_host=payload.onvif_host.strip() or "simulator",
@@ -381,7 +401,8 @@ async def nudge(camera_id: str, payload: schemas.NudgeIn, db: Session = Depends(
     if cal:
         pan, tilt = np.linalg.solve(cal.J, np.array(content, dtype=float))
     else:
-        step = 0.01 * payload.px / 40
+        capabilities = get_driver(camera.adapter_type).capabilities
+        step = max(capabilities.nudge_fallback * payload.px / 40, capabilities.move_quantum)
         pan, tilt = {"left": (-step, 0), "right": (step, 0), "up": (0, step), "down": (0, -step)}[payload.direction]
     await move_by(get_client(camera, credentials), float(pan), float(tilt))
     return {"pan": float(pan), "tilt": float(tilt), "calibrated": bool(cal)}
@@ -390,7 +411,7 @@ async def nudge(camera_id: str, payload: schemas.NudgeIn, db: Session = Depends(
 @router.post("/cameras/{camera_id}/simulate", dependencies=admin)
 async def simulate(camera_id: str, payload: schemas.SimulationIn, db: Session = Depends(get_db)) -> dict:
     camera = _camera(db, camera_id)
-    if camera.adapter_type != "simulation":
+    if not get_driver(camera.adapter_type).info.simulated:
         raise HTTPException(400, "Only for simulated cameras")
     state = SimulatorCameraClient.state_for(camera.id)
     if payload.lighting:
@@ -424,6 +445,13 @@ async def get_preset(preset_id: str, db: Session = Depends(get_db)) -> dict:
 @router.patch("/presets/{preset_id}", dependencies=admin)
 async def patch_preset(preset_id: str, payload: schemas.PresetPatch, db: Session = Depends(get_db)) -> dict:
     preset = _preset(db, preset_id)
+    if payload.name is not None and preset.kind == "virtual":
+        # Frigate lists these by name, so keep the same rules as when one is created.
+        payload.name = payload.name.strip()
+        if not payload.name:
+            raise HTTPException(422, "Please give the preset a name")
+        if any(p.name == payload.name and p.id != preset.id for p in preset.camera.presets):
+            raise HTTPException(409, f"This camera already has a preset called “{payload.name}”")
     for key, value in payload.model_dump(exclude_none=True).items():
         setattr(preset, key, sorted(set(value)) if key == "ignore_cells" else value)
     db.commit()
@@ -431,6 +459,63 @@ async def patch_preset(preset_id: str, payload: schemas.PresetPatch, db: Session
         revalidate_landmarks(db, preset)
     db.refresh(preset)
     return preset_detail(preset)
+
+
+def _virtual_only(camera: Camera) -> None:
+    if get_driver(camera.adapter_type).capabilities.presets != "virtual":
+        raise HTTPException(400, "This camera keeps its own presets. Create or delete them in the camera's app, "
+                                 "then press “Reload presets”.")
+
+
+def _next_virtual_token(camera: Camera) -> str:
+    """vpN, one above the highest in use. A deleted preset's token is not handed out again while
+    a higher one exists, so a token Frigate cached is less likely to point at another view."""
+    numbers = [int(p.token[2:]) for p in camera.presets if p.token.startswith("vp") and p.token[2:].isdigit()]
+    return f"vp{max(numbers, default=0) + 1}"
+
+
+@router.post("/cameras/{camera_id}/presets", status_code=201, dependencies=admin)
+async def create_virtual_preset(camera_id: str, payload: schemas.VirtualPresetIn, db: Session = Depends(get_db)) -> dict:
+    """Save where the camera points now as a preset, for cameras that keep no presets themselves."""
+    camera = _camera(db, camera_id)
+    _virtual_only(camera)
+    if jobs.is_running(camera.id):
+        raise HTTPException(409, "Wait for the running job to finish (or stop it) first")
+    if any(p.name == payload.name for p in camera.presets):
+        raise HTTPException(409, f"This camera already has a preset called “{payload.name}”")
+    pan, tilt = getattr(get_client(camera, credentials), "pose", None) or (camera.pose_pan, camera.pose_tilt)
+    preset = Preset(camera_id=camera.id, token=_next_virtual_token(camera), name=payload.name, kind="virtual",
+                    pose_pan=float(pan), pose_tilt=float(tilt))
+    db.add(preset)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()  # another request took the same token at the same moment
+        raise HTTPException(409, "Another preset was saved at the same moment. Please try again.") from None
+    db.refresh(preset)
+    record_event(camera.id, "preset_created", f"Saved the current view as preset “{preset.name}”", preset_id=preset.id)
+    return preset_detail(preset)
+
+
+@router.delete("/presets/{preset_id}", dependencies=admin)
+async def delete_virtual_preset(preset_id: str, db: Session = Depends(get_db)) -> dict:
+    preset = _preset(db, preset_id)
+    camera = preset.camera
+    if preset.kind != "virtual":
+        _virtual_only(camera)  # explains where native presets are managed
+        raise HTTPException(400, "This preset comes from the camera; delete it in the camera's app")
+    if jobs.is_running(camera.id):
+        raise HTTPException(409, "Wait for the running job to finish (or stop it) first")
+    for reference in preset.references:
+        for path in (Path(reference.image_path), stable_path(reference)):
+            path.unlink(missing_ok=True)
+    shutil.rmtree(get_settings().references_dir / camera.id / preset.id, ignore_errors=True)
+    name = preset.name
+    db.delete(preset)
+    db.commit()
+    db.refresh(camera)
+    record_event(camera.id, "preset_deleted", f"Deleted preset “{name}”")
+    return camera_out(camera, True)
 
 
 @router.post("/presets/{preset_id}/goto", dependencies=admin)
@@ -576,6 +661,12 @@ async def save_view(preset_id: str, payload: schemas.ReferenceSave, db: Session 
         raise HTTPException(400, f"Picture size {frame.shape[1]}×{frame.shape[0]} differs from the first reference "
                                  f"({master.width}×{master.height}); use the same stream for all references")
     reference = save_reference(db, preset, frame, stable, (payload.offset_x, payload.offset_y), label=payload.label)
+    if preset.kind == "virtual" and reference.is_master:
+        # A virtual preset is where its master view was saved; alignment and homing aim there.
+        pose = getattr(get_client(preset.camera, credentials), "pose", None)
+        if pose is not None:
+            preset.pose_pan, preset.pose_tilt = float(pose[0]), float(pose[1])
+            db.commit()
     record_event(preset.camera_id, "reference_saved", f"{preset.name}: saved reference “{reference.label}”", preset_id=preset.id)
     db.refresh(preset)
     if reference.is_master and not preset.landmarks:

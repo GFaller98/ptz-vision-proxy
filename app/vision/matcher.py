@@ -20,6 +20,15 @@ from app.vision.imaging import cells_mask, peak_with_subpixel, second_peak, stru
 MIN_SCORE = 0.45
 MIN_UNIQUENESS = 0.06
 AGREE_PX = 3.0  # work-resolution pixels
+# Lens distortion makes landmarks in different parts of the picture move by different amounts, more so the
+# further the view is off. Landmarks must agree within AGREE_PX plus this fraction of the estimated offset, so
+# a large offset still gives a usable (coarse) estimate and small offsets are judged as strictly as before.
+AGREE_FRACTION = 0.15
+
+
+def agree_px(offset: float) -> float:
+    """How far a landmark may be from the others and still agree, for an offset of this size (work pixels)."""
+    return AGREE_PX + AGREE_FRACTION * offset
 PEAK_RADIUS = 6
 
 
@@ -180,13 +189,19 @@ def measure(
             return result
         med_x = float(np.median([h.dx for h in good])) * scale
         med_y = float(np.median([h.dy for h in good])) * scale
-        inliers = [h for h in good if np.hypot(h.dx * scale - med_x, h.dy * scale - med_y) <= AGREE_PX]
+        agree = agree_px(float(np.hypot(med_x, med_y)))
+        inliers = [h for h in good if np.hypot(h.dx * scale - med_x, h.dy * scale - med_y) <= agree]
+        if not inliers:
+            # An even split (two groups far apart) puts the median between them, so no landmark agrees with it.
+            result.reason = "landmarks disagree about where the view is"
+            result.confidence = 0.3
+            return result
         for h in inliers:
             h.agrees = True
         weights = np.array([h.score for h in inliers])
         dx = float(np.average([h.dx for h in inliers], weights=weights))
         dy = float(np.average([h.dy for h in inliers], weights=weights))
-        agrees_global = global_ok and np.hypot(gdx - dx * scale, gdy - dy * scale) <= AGREE_PX
+        agrees_global = global_ok and np.hypot(gdx - dx * scale, gdy - dy * scale) <= agree
         outliers = len(good) - len(inliers)
         mean_score = float(weights.mean())
         confidence = 0.3 + 0.15 * min(len(inliers), 3) + 0.25 * (mean_score - MIN_SCORE) / (1 - MIN_SCORE)

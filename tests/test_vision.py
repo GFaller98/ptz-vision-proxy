@@ -93,3 +93,41 @@ def test_moving_leaves_are_rejected_with_a_stability_frame():
     assert leaves.badge == "red" and "moment" in leaves.reason
     for pick in lm.suggest(s1, 3, s_stable=s2):
         assert pick.stability >= 0.75
+
+
+def test_two_landmarks_that_disagree_are_reported_not_crashing(monkeypatch):
+    # Two good landmarks far apart put the median between them, so neither is an inlier.
+    from app.vision import matcher
+
+    client = sim()
+    reference = frame_at(client, 0.0, 0.0)
+    shifts = iter([(-20.0, 0.0, 0.9, 0.5), (20.0, 0.0, 0.9, 0.5)])
+    monkeypatch.setattr(matcher, "find_box", lambda *args, **kwargs: next(shifts))
+    boxes = [LandmarkBox("a", 0.2, 0.2, 0.1, 0.1), LandmarkBox("b", 0.7, 0.6, 0.1, 0.1)]
+    result = measure(reference, reference, boxes)
+    assert not result.ok
+    assert result.reason == "landmarks disagree about where the view is"
+
+
+def test_large_offsets_allow_landmarks_to_spread_like_lens_distortion(monkeypatch):
+    # Measured on a wide-angle camera: one step of about 85 px moved five landmarks by -80 to -86 px in x and
+    # -12 to +6 px in y. A fixed 3 px agreement rejected that as "landmarks disagree".
+    from app.vision import matcher
+
+    client = sim()
+    reference = frame_at(client, 0.0, 0.0)
+    shifts = iter([(-86.3, 4.9, 0.9, 0.5), (-84.7, 5.9, 0.8, 0.4), (-84.3, -1.0, 0.8, 0.2),
+                   (-84.3, -2.2, 0.86, 0.2), (-80.1, -12.0, 0.83, 0.4)])
+    monkeypatch.setattr(matcher, "find_box", lambda *args, **kwargs: next(shifts))
+    monkeypatch.setattr(matcher, "work_scale", lambda image: 1.0)
+    boxes = [LandmarkBox(str(i), 0.1 + 0.15 * i, 0.3, 0.08, 0.12) for i in range(5)]
+    result = measure(reference, reference, boxes)
+    assert result.ok, result.reason
+    assert result.dx == pytest.approx(-84, abs=3)
+
+
+def test_small_offsets_keep_the_strict_agreement():
+    from app.vision.matcher import AGREE_PX, agree_px
+
+    assert agree_px(0.0) == AGREE_PX
+    assert agree_px(10.0) < AGREE_PX + 2
