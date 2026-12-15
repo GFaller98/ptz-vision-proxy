@@ -20,6 +20,7 @@ or a smeared one right after it. So a frame counts only when
 """
 
 import asyncio
+import logging
 import time
 
 import cv2
@@ -35,6 +36,31 @@ SHARP_FRACTION = 0.8  # of the last settled sharpness
 PLATEAU_FRAMES = 5  # sharpness of the last 5 frames within 4 % of each other = "no longer improving"
 PLATEAU_SPREAD = 1.04
 DEFAULT_MOTION_LATENCY = 2.5  # real cameras; the simulator reports 0
+# A picture stream can drop for a few seconds, for example while an ffmpeg re-encoder in front of go2rtc
+# restarts. Jobs keep asking for this long before they give up on the picture.
+PICTURE_RETRY_SECONDS = 30.0
+PICTURE_RETRY_PAUSE = 2.0
+
+logger = logging.getLogger(__name__)
+
+
+async def picture(client: CameraClient, cancel: CancelToken | None = None,
+                  retry_seconds: float | None = None) -> np.ndarray:
+    """client.snapshot(), retried while the stream is briefly gone. Cancel requests still stop it at once."""
+    limit = PICTURE_RETRY_SECONDS if retry_seconds is None else retry_seconds
+    started = time.monotonic()
+    while True:
+        try:
+            return await (cancel.wait(client.snapshot()) if cancel else client.snapshot())
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            if cancel is not None and getattr(cancel, "cancelled", False):
+                raise
+            if time.monotonic() - started + PICTURE_RETRY_PAUSE > limit:
+                raise
+            logger.warning("No picture from the camera (%s); trying again", exc)
+            await (cancel.wait(asyncio.sleep(PICTURE_RETRY_PAUSE)) if cancel else asyncio.sleep(PICTURE_RETRY_PAUSE))
 
 
 def _small(frame: np.ndarray) -> np.ndarray:
@@ -86,7 +112,7 @@ async def wait_until_still(
 
     if min_seconds > 0:
         await wait(asyncio.sleep(min_seconds))
-    frame = await wait(client.snapshot())
+    frame = await picture(client, cancel)
     previous = _small(frame)
     sharp_history = [sharpness(frame)]
     saw_motion, still_frames = _moved_away(origin, previous), 0
@@ -99,7 +125,7 @@ async def wait_until_still(
             deadline, extended = max(deadline, time.monotonic() + timeout_seconds / 2), True
         if interval > 0:
             await wait(asyncio.sleep(interval))
-        frame = await wait(client.snapshot())
+        frame = await picture(client, cancel)
         current = _small(frame)
         shift = camera_shift(previous, current) if current.shape == previous.shape else MOVING_SHIFT_PX * 10
         previous = current
@@ -144,7 +170,7 @@ async def seconds_until_motion(
 
     still = _small(baseline)
     while time.monotonic() - sent_at < timeout_seconds:
-        current = _small(await wait(client.snapshot()))
+        current = _small(await picture(client, cancel))
         if current.shape != still.shape or camera_shift(still, current) >= MOVING_SHIFT_PX:
             return time.monotonic() - sent_at
         if POLL_INTERVAL > 0:
