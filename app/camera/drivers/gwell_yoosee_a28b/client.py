@@ -91,6 +91,9 @@ class BurstTiming:
     # True: a call during a burst makes the motor run until one burst after that call. False: the camera
     # ignores it (the calls merge into one burst), so an emulated move waits for each burst to end.
     extends: bool = True
+    # Where calls merge: the extra wait after a burst ends before an emulated move sends its next call, in
+    # case the real burst runs a little longer than burst_seconds. A swallowed call would still count.
+    call_margin: float = 0.0
 
     @property
     def burst_units(self) -> float:
@@ -357,7 +360,7 @@ class GwellCameraClient(StreamPictures):
         into the running burst, not before that burst has ended, or the call would be lost.
         """
         earliest = max(sent + timing.repeat_interval, time.monotonic())
-        return earliest if timing.extends else max(earliest, self._motor_until)
+        return earliest if timing.extends else max(earliest, self._motor_until + timing.call_margin)
 
     async def _emulate(self, pan: float, tilt: float) -> tuple[float, float]:
         timing = self.timing()
@@ -371,7 +374,7 @@ class GwellCameraClient(StreamPictures):
                 direction = math.copysign(1.0, units)
                 velocity = (direction, 0.0) if axis == 0 else (0.0, direction)
                 if not timing.extends:  # a burst still running (a hold just ended) would swallow the first call
-                    await asyncio.sleep(max(0.0, self._motor_until - time.monotonic()))
+                    await asyncio.sleep(max(0.0, self._motor_until + timing.call_margin - time.monotonic()))
                 # Count motor time the same way the pose does, so gaps between bursts (calls slower than a
                 # burst) are not taken for movement.
                 sent, answered, total = await self._send(*velocity)

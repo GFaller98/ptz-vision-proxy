@@ -66,8 +66,9 @@ class FakeBulb:
 
 @pytest.fixture(autouse=True)
 def quick(monkeypatch):
-    """Scaled-down timing: a burst of 0.1 s (one unit = 1 s), held calls every 0.02 s."""
+    """Scaled-down timing: a burst of 0.1 s (one unit = 1 s), a 0.02 s margin, held calls every 0.02 s."""
     monkeypatch.setattr(e27, "BURST_SECONDS", 0.1)
+    monkeypatch.setattr(e27, "CALL_MARGIN", 0.02)
     monkeypatch.setattr(e27, "SECONDS_PER_UNIT", 1.0)
     monkeypatch.setattr(e27, "REPEAT_INTERVAL", 0.02)
     monkeypatch.setattr(e27, "MAX_HOLD", 2.0)
@@ -98,13 +99,15 @@ def test_driver_registry_and_metadata(monkeypatch):
     assert type(client) is GwellE27CameraClient
     assert client.move_quantum == client.min_command == pytest.approx(0.02)
     assert not client.timing().extends and client.timing().burst_seconds == 1.0
+    assert client.timing().call_margin == 0.2
 
 
 def test_other_drivers_keep_no_slack_floor_and_the_default_settle_wait():
     for driver_id in ("tplink_tapo", "gwell_yoosee_a28b", "xiongmai_icsee_a28b", "simulation"):
         caps = DRIVERS[driver_id].capabilities
         assert caps.min_backlash == (0.0, 0.0) and caps.settle_min_seconds is None, driver_id
-    assert GwellCameraClient("h", 5000, "u", "p", "").timing().extends  # the A28b's calls still extend the burst
+    a28b = GwellCameraClient("h", 5000, "u", "p", "").timing()
+    assert a28b.extends and a28b.call_margin == 0.0  # the A28b's calls still extend the burst, with no margin
 
 
 # -- burst timing ------------------------------------------------------------------------------------------
@@ -114,7 +117,8 @@ async def test_emulated_move_spaces_its_calls_by_a_whole_burst():
     moved = await client.relative_move(0.3, -0.2)
     sends = camera.sends()
     assert camera.moves() == [("1.00", "0.00")] * 3 + [("0.00", "-1.00")] * 2  # one call per burst
-    assert all(b - a >= 0.1 for a, b in zip(sends, sends[1:], strict=False))  # never merged into one burst
+    # never merged into one burst: each call waits for the previous answer, one burst and the margin
+    assert all(b - a >= 0.1 + 0.02 for a, b in zip(sends, sends[1:], strict=False))
     assert moved == pytest.approx((0.3, -0.2), abs=0.01)
     assert client.pose == pytest.approx(list(moved))
     assert not client.moving
@@ -127,7 +131,7 @@ async def test_emulated_move_waits_for_a_burst_left_running_by_a_hold():
     await asyncio.sleep(0.03)
     moved = await client.relative_move(0.1, 0.0)  # interrupts the hold while its burst still runs
     first = camera.sends()[[m[0] for m in camera.moves()].index("1.00")]
-    assert first >= camera.calls[0][1] + 0.1 - 0.005  # not before the hold's burst ended
+    assert first >= camera.calls[0][1] + 0.1 + 0.02 - 0.005  # not before the hold's burst and the margin ended
     assert moved == pytest.approx((0.1, 0.0), abs=0.01)
 
 
