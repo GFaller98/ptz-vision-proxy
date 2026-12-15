@@ -659,7 +659,7 @@ def test_driver_metadata():
     assert (driver.info.vendor, driver.info.model, driver.info.default_onvif_port) == ("Gwell (Yoosee)", "A28b", 5000)
     caps = driver.capabilities
     assert caps.presets == "virtual" and not caps.relative_move_native and not caps.stop_supported
-    assert not caps.status_reliable and caps.motion_latency == 1.5
+    assert not caps.status_reliable and caps.motion_latency == 4.5
 
 
 # -- migration --------------------------------------------------------------------------------------------

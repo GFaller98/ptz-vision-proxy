@@ -6,12 +6,15 @@ What the camera does (A28b on firmware 46.00.x, and the single-lens Gwell units 
     300 ms keeps the motor running. There is no working Stop: the motor halts on its own after the last
     burst. Stop, RelativeMove, AbsoluteMove, GetStatus, GetNodes, GetPresets and GotoHomePosition close
     the TCP connection without an answer, so this client never sends them.
-  * The camera handles one call at a time and takes about 0.7 s per call, so one lock serialises every
-    call this client makes.
+  * The camera handles one call at a time, so one lock serialises every call this client makes. A call
+    takes about 0.2 s when the motor is idle and 0.6-0.7 s while it runs. Calls sent during a burst partly
+    merge: 2 calls give about 2 bursts, 4 calls about 3-4.
+  * One ContinuousMove is a fixed burst whatever the velocity: 0.1, 0.3, 0.6 and 1.0 all move the same
+    distance, and a zero-velocity ContinuousMove sent right after does not cut the burst short.
   * The camera dispatches on the SOAP body and ignores the URL path (its GetCapabilities even swaps the
     PTZ and Media addresses), so the paths here are fixed.
 
-Units. A move of 1.0 unit is SECONDS_PER_UNIT seconds of ContinuousMove at full speed. relative_move holds
+Units. A move of 1.0 unit is SECONDS_PER_UNIT seconds of ContinuousMove. relative_move holds
 the motor for |units| * SECONDS_PER_UNIT seconds, pan first and then tilt, and waits until the last burst
 has finished. The motor cannot move for less than one burst (BURST_SECONDS), so the smallest move is
 BURST_SECONDS / SECONDS_PER_UNIT units: min_command and move_quantum are set to it, and
@@ -22,8 +25,13 @@ camera reports none. Virtual presets are poses; goto_preset moves open loop by t
 and the emulated moves count the same thing: the seconds the motor ran, burst by burst. When a call takes
 longer than a burst, the motor stops between bursts and those gaps are not counted.
 
-None of the timing constants have been measured with this code on hardware yet. They come from the
-notes on the cameras and need tuning.
+Measured on an A28b (firmware 46.00.x, PTZ lens read through a go2rtc restream at 640x360): one burst
+moves the picture 26-40 px (4-6 % of the width) and bursts vary by about 20 %, so 9 bursts out and 9 back
+ended about 40 px off. Calibration found 1324 px/unit pan and 1106 px/unit tilt, a smallest step of 26 px
+pan and 22 px tilt (one burst, as burst_units() predicts), 50-65 px of gear slack and 1.4-4.8 px
+repeatability. The burst's length in seconds has not been timed. The ratio of BURST_SECONDS to
+SECONDS_PER_UNIT sets the step size, which matches the measured smallest step. BURST_SECONDS on its own
+only decides how calls that overlap a burst are counted and how long an emulated move waits at the end.
 """
 
 import asyncio
@@ -46,12 +54,16 @@ logger = logging.getLogger(__name__)
 
 REPEAT_INTERVAL = 0.3  # seconds from one ContinuousMove to the next, and never before the previous answer
 MAX_HOLD = 15.0  # a held move stops after this long without a new ContinuousMove (a lost Stop)
-BURST_SECONDS = 0.5  # how long the motor runs after one ContinuousMove (unmeasured: "well under a second")
-SECONDS_PER_UNIT = 25.0  # one unit of relative move = this many seconds at full speed (one burst = 0.02 units)
-MOTION_LATENCY = 1.5  # seconds before a move shows in the pictures (unmeasured; tune on hardware)
+# How long the motor runs after one ContinuousMove. Not timed directly; with SECONDS_PER_UNIT it makes one
+# burst 0.02 units, which calibration confirmed (26 px pan at 1324 px/unit).
+BURST_SECONDS = 0.5
+SECONDS_PER_UNIT = 25.0  # one unit of relative move = this many seconds of motor (one burst = 0.02 units)
+# Seconds before a move shows in the pictures. Through an encoder's go2rtc restream calibration measured
+# about 4.5 s (it was a 1.5 s guess before). Calibration measures it per camera; this is the value until then.
+MOTION_LATENCY = 4.5
 CALL_TIMEOUT = 5.0
 MAX_FAILURES = 3  # a held move gives up after this many failed calls in a row
-# Seconds of full-speed motor from one end stop to the other (pan, tilt). Upper bounds, not measured: 12 s of
+# Seconds of motor from one end stop to the other (pan, tilt). Upper bounds, not measured: 12 s of
 # pan and 8 s of tilt reached the end stops from an unknown start, so these allow twice that. The pose never
 # spans more than this, so holding a move against an end stop cannot push it further away.
 TRAVEL_SECONDS = (24.0, 16.0)
