@@ -21,7 +21,8 @@ class Camera(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     name: Mapped[str] = mapped_column(String(100), unique=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
-    adapter_type: Mapped[str] = mapped_column(String(20), default="onvif")  # onvif | simulation
+    # Driver id from app/camera/drivers. "onvif" (the default and the only value older versions stored) = tplink_tapo.
+    adapter_type: Mapped[str] = mapped_column(String(20), default="onvif")
 
     # Real camera connection
     onvif_host: Mapped[str] = mapped_column(String(255))

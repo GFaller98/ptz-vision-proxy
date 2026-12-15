@@ -27,6 +27,7 @@ Frigate ──ONVIF──▶ PTZ Vision Proxy ──ONVIF──▶ camera
 - [Features](#features)
 - [Screenshots](#screenshots)
 - [Tested hardware](#tested-hardware)
+- [Camera drivers](#camera-drivers)
 - [Quick start (no camera needed)](#quick-start-no-camera-needed)
 - [Installation with a real camera](#installation-with-a-real-camera)
 - [Configuration](#configuration)
@@ -99,6 +100,45 @@ tested; reports for other cameras are welcome.
 Measured Tapo quirks the app handles: `RelativeMove` is refused unless the move is larger than 0.01 units; pan moves
 about 4,500 px per unit and tilt about 1,300 px per unit at 1920 px wide; gear slack is noticeable on tilt; the move
 only shows in the RTSP stream 1.1–1.8 s after the command and the picture stays blurry for 1–3 s afterwards.
+
+## Camera drivers
+
+Camera-specific code lives in drivers under `app/camera/drivers/`, one folder per vendor and model family. Each
+camera row stores its driver id in the `adapter_type` column. Two drivers exist today:
+
+| Driver id | Camera | Notes |
+| --- | --- | --- |
+| `tplink_tapo` | TP-Link Tapo over ONVIF | The default. Cameras saved as `onvif` by earlier versions use this driver. |
+| `simulation` | Built-in simulated camera | Only offered when `ENABLE_SIMULATION=true`. |
+
+`GET /api/drivers` lists the drivers this server offers, with their default ONVIF port and capabilities. A camera
+that is not a Tapo but behaves like one over ONVIF (see *Other cameras* above) can use `tplink_tapo`.
+
+### Adding a camera driver
+
+A driver is a small package:
+
+```
+app/camera/drivers/<vendor>_<model>/
+  __init__.py   # DRIVER: a CameraDriver with DriverInfo, DriverCapabilities and create_client()
+  client.py     # the CameraClient the control layer uses (app/camera/base.py)
+  proxy.py      # optional ProxyHooks, when Frigate's ONVIF requests need changing on their way through
+```
+
+1. Pick an id of 20 characters or less, for example `acme_ptz100`. It is stored in the database.
+2. Write the client. For an ONVIF camera, subclass `OnvifCameraClient` from `app/camera/onvif/client.py` and
+   override only what the camera does differently. `TapoCameraClient` is a short example: it sets the motion
+   latency and maps one SOAP fault to `MoveTooSmall`. Cameras that need hand-made SOAP can use the helpers in
+   `app/camera/onvif/soap.py`.
+3. Fill in `DriverInfo` (vendor, model, label, default ONVIF port) and `DriverCapabilities` (native or emulated
+   RelativeMove, native or virtual presets, whether GetStatus and Stop work, motion latency, tap nudge size).
+4. If the proxy must answer some requests itself or rewrite them, subclass `ProxyHooks` in
+   `app/camera/drivers/base.py`. Every hook defaults to the normal pass-through, so only override what you need.
+   The simulated camera's `proxy.py` is an example that answers every request locally.
+5. Add your module's `DRIVER` to the tuple that builds `DRIVERS` in `app/camera/drivers/__init__.py`, and add
+   its id to the `adapter_type` Literal in `app/api/schemas.py`. The camera form in `app/static/app.js` only
+   sends `onvif` or `simulation` today, so it needs a way to pick the new id as well.
+6. Add tests next to `tests/test_drivers.py`. The consistency checks there run against every registered driver.
 
 ## Quick start (no camera needed)
 
@@ -315,7 +355,8 @@ shown in the page footer and returned by `GET /api/health` as `app_version`; `ve
 | `app/control/aligner.py` | Correction loop with all safety rules |
 | `app/control/references.py` | Saved views and landmarks |
 | `app/vision/` | Structure image, matching, landmark grading, lighting |
-| `app/camera/` | ONVIF client, persistent RTSP reader, simulator |
+| `app/camera/` | Client protocol, persistent RTSP reader, generic ONVIF client and SOAP helpers |
+| `app/camera/drivers/` | One driver per camera family (Tapo, simulator); see [Camera drivers](#camera-drivers) |
 | `app/api/routes.py`, `app/static/` | Web API and interface |
 | `scripts/render-demo-gif.py` | Renders `docs/how-it-works.gif` from a simulated run |
 

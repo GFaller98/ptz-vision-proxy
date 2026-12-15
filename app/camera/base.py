@@ -9,7 +9,7 @@ class CameraCommandError(RuntimeError):
 
 
 class MoveTooSmall(CameraCommandError):
-    """The camera refused a relative move as an invalid value (Tapo refuses moves of 0.01 or less)."""
+    """The camera refused a relative move as too small. Drivers raise it when their camera rejects small moves."""
 
 
 @dataclass(frozen=True)
@@ -20,6 +20,10 @@ class CameraPresetInfo:
 
 @dataclass(frozen=True)
 class Capabilities:
+    """What a client can do. A client that emulates a move (for example RelativeMove through timed
+    ContinuousMove) reports it as supported; DriverCapabilities says whether it is native.
+    """
+
     relative_move: bool = False
     continuous_move: bool = False
     absolute_move: bool = False
@@ -41,7 +45,7 @@ class CameraClient(Protocol):
     """
 
     min_command: float  # smallest relative move known to be accepted (learned at runtime; 0 = no limit seen)
-    motion_latency: float  # seconds before a move shows in the pictures (0 for the simulator; ~2.5 for a Tapo via RTSP)
+    motion_latency: float  # seconds before a move shows in the pictures (set per driver; 0 for the simulator)
 
     async def discover(self) -> tuple[str, Capabilities, list[CameraPresetInfo]]: ...
     async def goto_preset(self, token: str) -> None: ...

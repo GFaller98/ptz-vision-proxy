@@ -15,9 +15,10 @@ from sqlalchemy.orm import Session
 
 from app import __version__
 from app.api import schemas
-from app.camera.onvif_client import OnvifCameraClient
+from app.camera.drivers import DRIVERS, get_driver
+from app.camera.drivers.base import ConnectionSettings
+from app.camera.drivers.simulation.client import SimulatorCameraClient
 from app.camera.registry import forget_client, get_client
-from app.camera.simulator import SimulatorCameraClient
 from app.config import get_settings
 from app.control.aligner import match_best
 from app.control.calibration import Calibration
@@ -193,7 +194,7 @@ async def _sync_presets(db: Session, camera: Camera) -> list[str]:
     if not capabilities.relative_move:
         warnings.append("The camera does not advertise RelativeMove; corrections may not work.")
     if not found:
-        warnings.append("The camera has no presets yet. Create them in the Tapo app, then press “Reload presets”.")
+        warnings.append("The camera has no presets yet. Create them in the camera's app, then press “Reload presets”.")
     return warnings
 
 
@@ -209,12 +210,20 @@ async def ui_settings() -> dict:
     return {"simulation_enabled": get_settings().enable_simulation}
 
 
+@router.get("/drivers", dependencies=admin)
+async def list_drivers() -> list[dict]:
+    simulation = get_settings().enable_simulation
+    return [driver.as_dict() for driver in DRIVERS.values() if simulation or not driver.info.simulated]
+
+
 @router.post("/cameras/test", dependencies=admin)
 async def test_connection(payload: schemas.CameraConnection) -> dict:
-    if payload.adapter_type == "simulation":
+    driver = get_driver(payload.adapter_type)
+    if not driver.info.needs_connection:
         return {"onvif": {"ok": True, "message": "Simulated camera"}, "image": {"ok": True, "message": "Simulated image"}}
-    client = OnvifCameraClient(payload.onvif_host, payload.onvif_port, payload.onvif_username, payload.onvif_password,
-                               payload.stream_url, payload.snapshot_url, persistent_stream=False)
+    connection = ConnectionSettings(payload.onvif_host, payload.onvif_port, payload.onvif_username, payload.onvif_password,
+                                    payload.stream_url, payload.snapshot_url)
+    client = driver.create_client("", connection, persistent_stream=False)
     result: dict = {}
     try:
         _, capabilities, presets = await asyncio.wait_for(client.discover(), timeout=20)
@@ -238,7 +247,7 @@ async def list_cameras(db: Session = Depends(get_db)) -> list[dict]:
 
 @router.post("/cameras", status_code=201, dependencies=admin)
 async def create_camera(payload: schemas.CameraCreate, db: Session = Depends(get_db)) -> dict:
-    if payload.adapter_type == "simulation" and not get_settings().enable_simulation:
+    if get_driver(payload.adapter_type).info.simulated and not get_settings().enable_simulation:
         raise HTTPException(400, "Simulation is disabled on this server")
     camera = Camera(
         name=payload.name.strip(), adapter_type=payload.adapter_type, onvif_host=payload.onvif_host.strip() or "simulator",
@@ -390,7 +399,7 @@ async def nudge(camera_id: str, payload: schemas.NudgeIn, db: Session = Depends(
 @router.post("/cameras/{camera_id}/simulate", dependencies=admin)
 async def simulate(camera_id: str, payload: schemas.SimulationIn, db: Session = Depends(get_db)) -> dict:
     camera = _camera(db, camera_id)
-    if camera.adapter_type != "simulation":
+    if not get_driver(camera.adapter_type).info.simulated:
         raise HTTPException(400, "Only for simulated cameras")
     state = SimulatorCameraClient.state_for(camera.id)
     if payload.lighting:
