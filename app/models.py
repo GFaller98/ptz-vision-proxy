@@ -53,6 +53,12 @@ class Camera(Base):
     # Result of the calibration run (see app.control.calibration.Calibration)
     calibration: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
+    # Dead-reckoned position for cameras without position feedback (drivers with virtual presets), in the
+    # driver's move units. Best effort: updated after every emulated move or held move, and reset when
+    # alignment confirms the camera is at a virtual preset.
+    pose_pan: Mapped[float] = mapped_column(Float, default=0.0)
+    pose_tilt: Mapped[float] = mapped_column(Float, default=0.0)
+
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
@@ -60,7 +66,11 @@ class Camera(Base):
 
 
 class Preset(Base):
-    """A preset stored on the physical camera. Frigate sees the same tokens through the proxy."""
+    """A preset. Frigate sees the same tokens through the proxy.
+
+    native: stored on the physical camera and loaded from it. virtual: stored only here, for cameras
+    without presets; pose_pan/pose_tilt is where the camera was (dead-reckoned) when it was saved.
+    """
 
     __tablename__ = "presets"
     __table_args__ = (UniqueConstraint("camera_id", "token"),)
@@ -69,6 +79,9 @@ class Preset(Base):
     camera_id: Mapped[str] = mapped_column(ForeignKey("cameras.id", ondelete="CASCADE"), index=True)
     token: Mapped[str] = mapped_column(String(255))
     name: Mapped[str] = mapped_column(String(255))
+    kind: Mapped[str] = mapped_column(String(10), default="native")  # native | virtual
+    pose_pan: Mapped[float | None] = mapped_column(Float, nullable=True)
+    pose_tilt: Mapped[float | None] = mapped_column(Float, nullable=True)
     alignment_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     ignore_cells: Mapped[list] = mapped_column(JSON, default=list)  # indices into the 16x9 grid
     last_status: Mapped[str] = mapped_column(String(40), default="never_run")

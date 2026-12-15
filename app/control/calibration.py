@@ -168,16 +168,19 @@ async def calibrate(client: CameraClient, settle_min: float, settle_timeout: flo
         return np.array([dx, dy]) / scale
 
     columns, backlash, min_steps, repeatability, probes = [], [], [], [], []
+    # Some cameras cannot move less than a fixed amount (one motor burst on a Gwell). Moves below it would
+    # measure nothing, so the probes and the smallest step never go below it. 0 for most cameras.
+    quantum = float(getattr(client, "move_quantum", 0.0) or 0.0)
     for axis, name in ((0, "pan"), (1, "tilt")):
         def vec(amount: float, axis: int = axis) -> tuple[float, float]:
             return (amount, 0.0) if axis == 0 else (0.0, amount)
 
         job.update(f"Calibrating {name}: taking up gear slack and finding a good test-move size…")
-        probe, travelled, last, settled = FIRST_PROBE, 0.0, None, False
+        probe, travelled, last, settled = max(FIRST_PROBE, quantum), 0.0, None, False
         for _ in range(MAX_SEARCH_MOVES):
             magnitude = float(np.linalg.norm(await move(*vec(probe))))
             travelled += probe
-            if magnitude > 0.09 * width:
+            if magnitude > 0.09 * width and probe / 2 >= quantum:
                 probe, last = probe / 2, None
                 continue
             steady = last is not None and magnitude >= 3 and 0.75 <= magnitude / max(last, 1e-6) <= 1.33
@@ -237,9 +240,11 @@ async def calibrate(client: CameraClient, settle_min: float, settle_timeout: flo
         repeatability.append(float(np.std([float(np.dot(v, unit)) for v in full_moves])))
 
         job.update(f"Calibrating {name}: finding the smallest step the motor can make…")
-        min_step = probe / 4
+        min_step = max(probe / 4, quantum)
         for fraction in (4, 8, 16, 32):
             q = probe / fraction
+            if q < quantum:
+                break  # the camera cannot make a smaller move
             out = await move(*vec(-q))  # same direction as the last move, so no slack
             travelled -= q
             moved = float(np.dot(-out, unit))

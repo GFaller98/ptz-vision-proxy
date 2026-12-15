@@ -28,6 +28,7 @@ Frigate ──ONVIF──▶ PTZ Vision Proxy ──ONVIF──▶ camera
 - [Screenshots](#screenshots)
 - [Tested hardware](#tested-hardware)
 - [Camera drivers](#camera-drivers)
+  - [Gwell / Yoosee A28b](#gwell--yoosee-a28b)
 - [Quick start (no camera needed)](#quick-start-no-camera-needed)
 - [Installation with a real camera](#installation-with-a-real-camera)
 - [Configuration](#configuration)
@@ -104,11 +105,12 @@ only shows in the RTSP stream 1.1–1.8 s after the command and the picture stay
 ## Camera drivers
 
 Camera-specific code lives in drivers under `app/camera/drivers/`, one folder per vendor and model family. Each
-camera row stores its driver id in the `adapter_type` column. Two drivers exist today:
+camera row stores its driver id in the `adapter_type` column. Three drivers exist today:
 
 | Driver id | Camera | Notes |
 | --- | --- | --- |
 | `tplink_tapo` | TP-Link Tapo over ONVIF | The default. Cameras saved as `onvif` by earlier versions use this driver. |
+| `gwell_yoosee_a28b` | Gwell / Yoosee A28b, and single-lens Yoosee units with the same Gwell ONVIF stack | ONVIF port 5000. No presets on the camera, RelativeMove emulated. See [Gwell / Yoosee A28b](#gwell--yoosee-a28b). Not yet tested against hardware with this app. |
 | `simulation` | Built-in simulated camera | Only offered when `ENABLE_SIMULATION=true`. |
 
 `GET /api/drivers` lists the drivers this server offers, with their default ONVIF port and capabilities. A camera
@@ -129,16 +131,80 @@ app/camera/drivers/<vendor>_<model>/
 2. Write the client. For an ONVIF camera, subclass `OnvifCameraClient` from `app/camera/onvif/client.py` and
    override only what the camera does differently. `TapoCameraClient` is a short example: it sets the motion
    latency and maps one SOAP fault to `MoveTooSmall`. Cameras that need hand-made SOAP can use the helpers in
-   `app/camera/onvif/soap.py`.
+   `app/camera/onvif/soap.py`, and `StreamPictures` from `app/camera/pictures.py` for pictures; the Gwell
+   client is an example.
 3. Fill in `DriverInfo` (vendor, model, label, default ONVIF port) and `DriverCapabilities` (native or emulated
    RelativeMove, native or virtual presets, whether GetStatus and Stop work, motion latency, tap nudge size).
 4. If the proxy must answer some requests itself or rewrite them, subclass `ProxyHooks` in
    `app/camera/drivers/base.py`. Every hook defaults to the normal pass-through, so only override what you need.
    The simulated camera's `proxy.py` is an example that answers every request locally.
 5. Add your module's `DRIVER` to the tuple that builds `DRIVERS` in `app/camera/drivers/__init__.py`, and add
-   its id to the `adapter_type` Literal in `app/api/schemas.py`. The camera form in `app/static/app.js` only
-   sends `onvif` or `simulation` today, so it needs a way to pick the new id as well.
+   its id to the `adapter_type` Literal in `app/api/schemas.py`. The add-camera form lists drivers from
+   `GET /api/drivers`, so it offers the new one without changes.
 6. Add tests next to `tests/test_drivers.py`. The consistency checks there run against every registered driver.
+
+### Gwell / Yoosee A28b
+
+The A28b is a cheap dual-lens Yoosee camera (Gwell firmware, "GWIPC"). Its ONVIF server on port 5000 is limited
+and fragile, and the driver works around it:
+
+- **Moves.** ContinuousMove runs the motor for one short burst; repeating it every 0.3 s keeps it moving. Stop,
+  RelativeMove, AbsoluteMove, GetStatus, GetNodes and GetPresets close the connection, so they are never sent.
+  A held arrow in Frigate becomes a repeat loop that ends on Stop or after 15 s. RelativeMove, which alignment
+  and calibration need, is emulated: 1 unit is 25 s of ContinuousMove at full speed, pan first, then tilt.
+- **Parser quirk.** The camera ignores the velocity when `PanTilt` declares its own XML namespace, which is how
+  Frigate's ONVIF library writes it. The camera still answers 200, so it looks like a working move that never
+  turns the motor. The driver builds every request with the namespaces on the envelope.
+- **Presets** are stored in this app (virtual presets), not on the camera. Point the camera with Frigate's PTZ
+  controls, then press *Save current view as preset* on the camera page. Frigate lists these presets through the
+  proxy. Calling one moves the camera open loop from its dead-reckoned position, then fine alignment runs as usual.
+- **Frigate support.** The proxy answers the requests Frigate needs before it enables pan/tilt (GetNodes,
+  GetConfigurationOptions, GetStatus and others) and adds the default PTZ spaces to the camera's GetProfiles
+  answer. It replaces the separate `onvif-shim` container: point Frigate at the proxy, not at the shim.
+- **Stacked frames.** A dual-lens A28b sends both lenses in one frame, the fixed lens on top and the PTZ lens
+  below (1920x2160 main, 864x976 sub). The driver keeps only the bottom half for vision. Single-lens frames (for
+  example 864x488 on firmware 46.00.53, or 1280x720 on the 33.00.x units) are used whole.
+- **Pictures.** ffmpeg and OpenCV fail to read these cameras over RTSP/TCP ("Nonmatching transport in server
+  reply"), and the app reads RTSP over TCP. Let go2rtc (bundled with Frigate) read the camera and give the app
+  either go2rtc's restream (`rtsp://FRIGATE-HOST:8554/CAMERA-NAME`) as the stream URL or, better, its frame URL
+  (`http://FRIGATE-HOST:1984/api/frame.jpeg?src=CAMERA-NAME`) as the snapshot URL. Point it at the stacked
+  stream; the driver crops it. On firmware 46.00.53 the `onvif1` main stream does not decode at all, so use
+  `onvif2`.
+
+Frigate config for an A28b through the proxy (ffmpeg and go2rtc still talk to the camera directly):
+
+```yaml
+go2rtc:
+  streams:
+    garden: rtsp://admin:PASSWORD@192.168.1.30:554/onvif1   # onvif2 on firmware 46.00.53
+
+cameras:
+  garden:
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/garden
+          roles: [detect, record]
+    onvif:
+      host: 192.168.1.20      # the machine running PTZ Vision Proxy, not the camera
+      port: 2003              # this camera's proxy port
+      user: admin             # the camera does not check ONVIF credentials, but Frigate needs some
+      password: PASSWORD
+```
+
+In the app, add the camera with the *Gwell / Yoosee A28b* type, ONVIF port 5000 and
+`http://FRIGATE-HOST:1984/api/frame.jpeg?src=garden` as the snapshot URL.
+
+Limits:
+
+- Presets exist only in this app. Frigate cannot create or delete them (SetPreset and RemovePreset return a
+  SOAP fault); use the camera page.
+- The motor cannot move less than one burst, so moves are quantised. The smallest move is about 0.02 units
+  (one burst of about 0.5 s). A smaller correction becomes one burst, or is skipped below half a burst.
+- The position is dead-reckoned from the time the motor ran. It drifts with every move and is corrected when
+  alignment lands on a preset. Moves made outside this app and Frigate (for example in the Yoosee app) are not
+  seen at all.
+- The burst length, speed and motion latency are estimates from manual tests, not measurements with this app.
+  How precise alignment gets on this camera is unknown until it has been tested on hardware.
 
 ## Quick start (no camera needed)
 
@@ -176,7 +242,10 @@ enabled by `ENABLE_SIMULATION=true` in `.env.example`; set it to `false` once yo
 
 - **Tapo:** in the Tapo app, open *Camera settings → Advanced settings → Camera Account* and create a username and
   password. This account is used for both ONVIF (port **2020**) and RTSP.
-- Create the presets you want (in the Tapo app or Frigate).
+- **Gwell / Yoosee A28b:** make sure RTSP/ONVIF ("NVR connection") is enabled in the Yoosee app; a factory reset
+  turns it off. ONVIF listens on port **5000**. See [Gwell / Yoosee A28b](#gwell--yoosee-a28b) for streams.
+- Create the presets you want (in the Tapo app or Frigate). A Gwell camera has none: you save them in this app
+  after adding the camera.
 - Give the camera a fixed IP address (DHCP reservation in your router).
 
 ### 2. Add the camera
@@ -185,7 +254,8 @@ Open the web interface and click **Add camera**:
 
 | Field | What to enter |
 | --- | --- |
-| Camera IP address / ONVIF port | The camera's IP, port `2020` for Tapo. |
+| Camera type | The driver: *TP-Link Tapo* or *Gwell / Yoosee A28b*. The ONVIF port follows it. |
+| Camera IP address / ONVIF port | The camera's IP, port `2020` for Tapo, `5000` for Gwell. |
 | Username / Password | The camera account from step 1. |
 | RTSP stream URL | `rtsp://USER:PASS@CAMERA-IP:554/stream1` (main, high-resolution stream). |
 | Snapshot URL (optional, recommended) | If Frigate's go2rtc already restreams the camera: `http://FRIGATE-HOST:1984/api/frame.jpeg?src=CAMERA-NAME`. Pictures then take a fraction of a second and no extra connection to the camera is opened. |

@@ -30,8 +30,8 @@ class DriverInfo:
 
 @dataclass(frozen=True)
 class DriverCapabilities:
-    """What the camera can do. Only motion_latency and nudge_fallback are read by the app so far;
-    the other fields describe the camera for /api/drivers and for drivers still to come.
+    """What the camera can do. The app reads motion_latency, nudge_fallback, presets and
+    min_offset_fraction; the other fields describe the camera for /api/drivers.
     """
 
     relative_move_native: bool  # False: the client emulates RelativeMove (for example with timed ContinuousMove)
@@ -40,6 +40,10 @@ class DriverCapabilities:
     stop_supported: bool  # the camera handles Stop without dropping the connection
     motion_latency: float  # seconds before a move shows in the pictures
     nudge_fallback: float  # tap nudge size in ONVIF units while the camera is not calibrated
+    move_quantum: float = 0.0  # smallest move the camera can make at all, in the client's units (0 = no limit)
+    # Alignment's search range and safety limit never go below this fraction of the frame width. Cameras that
+    # recall presets open loop land further off than a native preset recall, so they set it above the default.
+    min_offset_fraction: float = 0.0
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -95,6 +99,13 @@ class ProxyHooks:
 
     async def stop(self, ctx: ProxyContext, request: SoapRequest) -> Response | None:
         """Handle a Stop that is not the end of a tap."""
+        return None
+
+    def upstream_error(self, ctx: ProxyContext, request: SoapRequest, error: Exception) -> Response | None:
+        """Answer a request the camera did not answer (connection refused, dropped or timed out).
+
+        None lets the proxy reply with a plain 502.
+        """
         return None
 
     async def goto_preset(self, ctx: ProxyContext, request: SoapRequest) -> tuple[Response, bool] | None:

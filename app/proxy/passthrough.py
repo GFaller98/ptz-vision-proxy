@@ -11,7 +11,8 @@ it is (profiles, presets, manual pan/tilt) – the proxy only steps in for:
   RelativeMove/...    cancels a running correction, then forwarded
 
 A camera driver can change this through its proxy hooks (app/camera/drivers/base.py). The Tapo driver
-uses none; the simulated camera answers every request itself.
+uses none; the simulated camera answers every request itself; the Gwell driver answers most PTZ requests
+itself and forwards only what the camera handles.
 """
 
 import asyncio
@@ -54,6 +55,7 @@ logger = logging.getLogger(__name__)
 
 FORWARD_HEADERS = ("content-type", "soapaction", "authorization")
 CANCELS_ALIGNMENT = {"ContinuousMove", "RelativeMove", "AbsoluteMove", "GotoHomePosition"}
+RECALL_ANSWER_WAIT = 2.0  # seconds a GotoPreset answer waits for a preset recall the proxy makes itself
 
 
 @dataclass
@@ -74,6 +76,7 @@ class ProxyManager:
         self._servers: dict[str, uvicorn.Server] = {}
         self._tasks: dict[str, asyncio.Task] = {}
         self._pending: dict[str, PendingMove] = {}
+        self._tasks_in_flight: set[asyncio.Task] = set()
 
     # -- server lifecycle -------------------------------------------------------------------
     def is_running(self, camera_id: str) -> bool:
@@ -161,7 +164,15 @@ class ProxyManager:
             return answered
         request = hooks.rewrite_request(ctx, request)
         url = f"http://{camera.onvif_host}:{camera.onvif_port}/{request.path.lstrip('/')}"
-        upstream = await self.http.post(url, content=request.body, headers=request.headers)
+        try:
+            upstream = await self.http.post(url, content=request.body, headers=request.headers)
+        except httpx.HTTPError as exc:
+            answered = hooks.upstream_error(ctx, request, exc)
+            if answered is None:
+                raise
+            logger.warning("Camera did not answer through the proxy",
+                           extra={"event": {"camera_id": camera.id, "operation": request.operation, "error": str(exc)}})
+            return answered
         content = upstream.content
         content_type = upstream.headers.get("content-type", SOAP_MEDIA_TYPE)
         if "xml" in content_type:
@@ -197,13 +208,24 @@ class ProxyManager:
             record_event(camera.id, "preset_passthrough", f"Frigate moved to “{name}” (no fine alignment set up for it)",
                          preset_id=preset_id)
         if not camera_moved:
-            # The driver left the move to us and no alignment will make it, so recall the preset directly.
-            try:
-                await get_client(camera, self.credentials).goto_preset(request.preset_token)
-            except Exception as exc:
-                logger.warning("Preset recall for Frigate failed",
-                               extra={"event": {"camera_id": camera.id, "error": str(exc)}})
+            # The driver left the move to us and no alignment will make it, so recall the preset directly. A camera
+            # without native presets gets there open loop, which can take several seconds: Frigate gets its answer
+            # after at most RECALL_ANSWER_WAIT and the move goes on in the background.
+            task = self._background(self._recall(camera, request.preset_token))
+            await asyncio.wait([task], timeout=RECALL_ANSWER_WAIT)
         return response
+
+    async def _recall(self, camera: Camera, token: str) -> None:
+        try:
+            await get_client(camera, self.credentials).goto_preset(token)
+        except Exception as exc:
+            logger.warning("Preset recall for Frigate failed", extra={"event": {"camera_id": camera.id, "error": str(exc)}})
+
+    def _background(self, coroutine) -> asyncio.Task:
+        task = asyncio.create_task(coroutine)
+        self._tasks_in_flight.add(task)  # keep a reference until it is done
+        task.add_done_callback(self._tasks_in_flight.discard)
+        return task
 
     async def _continuous_move(self, camera: Camera, request: SoapRequest, proxy_base: str) -> Response:
         previous = self._pending.pop(camera.id, None)

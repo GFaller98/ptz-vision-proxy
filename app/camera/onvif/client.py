@@ -6,12 +6,9 @@ Vendor quirks live in driver subclasses (see app/camera/drivers/).
 import asyncio
 import threading
 
-import cv2
-import httpx
-import numpy as np
-
 from app.camera.base import CameraCommandError, CameraPresetInfo, Capabilities
-from app.camera.rtsp import RtspReader, single_frame
+from app.camera.pictures import StreamPictures
+from app.camera.rtsp import RtspReader
 
 
 def _soap_fault(exc: BaseException):
@@ -31,7 +28,7 @@ def _fault_reason(fault) -> str:
     return ", ".join([c for c in codes if c] + ([message] if message else [])) or str(getattr(fault, "code", "") or "fault")
 
 
-class OnvifCameraClient:
+class OnvifCameraClient(StreamPictures):
     def __init__(
         self,
         host: str,
@@ -157,26 +154,3 @@ class OnvifCameraClient:
         await asyncio.to_thread(
             self._call, lambda: self._ptz.Stop({"ProfileToken": self._token, "PanTilt": True, "Zoom": False}), "Stop"
         )
-
-    # -- images -----------------------------------------------------------------------------
-    async def snapshot(self) -> np.ndarray:
-        if self.snapshot_url:
-            async with httpx.AsyncClient(timeout=8) as client:
-                response = await client.get(self.snapshot_url)
-                response.raise_for_status()
-            frame = cv2.imdecode(np.frombuffer(response.content, np.uint8), cv2.IMREAD_COLOR)
-            if frame is None:
-                raise RuntimeError("snapshot URL did not return a JPEG/PNG image")
-            return frame
-        if not self.stream_url:
-            raise RuntimeError("no stream URL or snapshot URL configured")
-        if not self.persistent_stream:
-            return await asyncio.to_thread(single_frame, self.stream_url)
-        if self._rtsp is None:
-            self._rtsp = RtspReader(self.stream_url)
-        return await asyncio.to_thread(self._rtsp.frame)
-
-    def close(self) -> None:
-        if self._rtsp is not None:
-            self._rtsp.close()
-

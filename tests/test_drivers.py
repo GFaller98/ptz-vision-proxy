@@ -106,12 +106,12 @@ async def test_drivers_endpoint_lists_public_drivers(monkeypatch):
         assert (await client.get("/api/drivers")).status_code == 401
         await client.post("/login", data={"username": "admin", "password": "correct-horse-battery"})
         drivers = (await client.get("/api/drivers")).json()
-        assert [d["id"] for d in drivers] == ["tplink_tapo", "simulation"]
+        assert [d["id"] for d in drivers] == ["tplink_tapo", "gwell_yoosee_a28b", "simulation"]
         tapo = drivers[0]
         assert tapo["vendor"] == "TP-Link" and tapo["default_onvif_port"] == 2020
         assert tapo["capabilities"]["motion_latency"] == 2.5
         monkeypatch.setattr(get_settings(), "enable_simulation", False)
-        assert [d["id"] for d in (await client.get("/api/drivers")).json()] == ["tplink_tapo"]
+        assert [d["id"] for d in (await client.get("/api/drivers")).json()] == ["tplink_tapo", "gwell_yoosee_a28b"]
 
 
 # -- Tapo client: SOAP faults through _call, with a stubbed zeep PTZ service ------------------------
