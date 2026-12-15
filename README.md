@@ -29,6 +29,7 @@ Frigate ──ONVIF──▶ PTZ Vision Proxy ──ONVIF──▶ camera
 - [Tested hardware](#tested-hardware)
 - [Camera drivers](#camera-drivers)
   - [Gwell / Yoosee A28b](#gwell--yoosee-a28b)
+  - [XiongMai iCSee A28b](#xiongmai-icsee-a28b)
 - [Quick start (no camera needed)](#quick-start-no-camera-needed)
 - [Installation with a real camera](#installation-with-a-real-camera)
 - [Configuration](#configuration)
@@ -108,12 +109,13 @@ only shows in the RTSP stream 1.1–1.8 s after the command and the picture stay
 ## Camera drivers
 
 Camera-specific code lives in drivers under `app/camera/drivers/`, one folder per vendor and model family. Each
-camera row stores its driver id in the `adapter_type` column. Three drivers exist today:
+camera row stores its driver id in the `adapter_type` column. Four drivers exist today:
 
 | Driver id | Camera | Notes |
 | --- | --- | --- |
 | `tplink_tapo` | TP-Link Tapo over ONVIF | The default. Cameras saved as `onvif` by earlier versions use this driver. |
 | `gwell_yoosee_a28b` | Gwell / Yoosee A28b, and single-lens Yoosee units with the same Gwell ONVIF stack | ONVIF port 5000. No presets on the camera, RelativeMove emulated. See [Gwell / Yoosee A28b](#gwell--yoosee-a28b). Calibrated on an A28b; precision about 16 px at 640 px wide. |
+| `xiongmai_icsee_a28b` | XiongMai XM535 sold as iCSee A28b (dual lens) | ONVIF port 8899. Presets on the camera, RelativeMove emulated. See [XiongMai iCSee A28b](#xiongmai-icsee-a28b). Not yet tested against hardware with this app. |
 | `simulation` | Built-in simulated camera | Only offered when `ENABLE_SIMULATION=true`. |
 
 `GET /api/drivers` lists the drivers this server offers, with their default ONVIF port and capabilities. A camera
@@ -218,6 +220,68 @@ Limits:
 - Calibration also measures the motion latency. Through an encoder's restream it is about 4.5 s, which is
   now the driver's default until the camera is calibrated. A slower picture path needs a new calibration.
 
+### XiongMai iCSee A28b
+
+This A28b is a different camera from the Gwell one with the same label: a dual-lens XiongMai XM535 sold under the
+iCSee app (ONVIF model `XM535_X6E-WEQ_8M`, firmware `V5.07.X02.000A07F3.10010.346532.S.ONVIF 21.06`). Its ONVIF
+server on port 8899 is close to complete. Frigate accepts the camera directly, and the driver uses the generic
+ONVIF client with a few changes:
+
+- **Moves.** ContinuousMove runs the motor until Stop, and Stop works. RelativeMove does not: the camera closes the
+  connection without moving and its ONVIF server stops answering for a few seconds. The driver never sends it.
+  Alignment and calibration get an emulated RelativeMove instead: ContinuousMove at speed 0.5 for
+  `|units| * 10` seconds, then Stop, pan first and then tilt. The shortest pulse is 0.2 s (0.02 units), so smaller
+  corrections are rounded up to one pulse or skipped. A pulse never runs longer than 4 s, below the camera's
+  `DefaultPTZTimeout` of 5 s; longer moves are split.
+- **Presets** live on the camera, as with a Tapo. GetPresets, SetPreset, GotoPreset and RemovePreset work, through
+  Frigate or the iCSee app. GotoPreset answers at once and the camera arrives about 5 s later. The delay before a
+  move shows in the stream has not been measured; the driver assumes 2.5 s. If alignment after a preset recall
+  starts before the camera moves, raise *Settle: minimum wait* in the camera's settings.
+- **Proxy.** RelativeMove and AbsoluteMove from Frigate get a SOAP fault and are never forwarded. The proxy also
+  removes the relative and absolute PTZ spaces from the GetConfigurationOptions, GetNodes and GetNode answers, so
+  Frigate no longer lists `pt-r` (relative autotracking), `zoom-r` or `zoom-a` for this camera. Everything else is
+  forwarded unchanged. A ContinuousMove, Stop or GotoPreset from Frigate first ends any emulated move the app is
+  making, Stop included. Keep autotracking off for this camera all the same.
+- **Stacked frames.** Both RTSP streams carry both lenses in one frame: the fixed lens on top and the PTZ lens
+  below (2304x2592 on the main stream). The driver keeps only the bottom half for vision.
+
+RTSP over TCP works, with the camera's ONVIF account:
+
+```
+rtsp://USER:PASS@CAMERA-IP:554/cam/realmonitor?channel=0&subtype=0   # main stream
+rtsp://USER:PASS@CAMERA-IP:554/cam/realmonitor?channel=0&subtype=1   # sub stream
+```
+
+Frigate config for this camera through the proxy:
+
+```yaml
+cameras:
+  yard:
+    ffmpeg:
+      inputs:
+        - path: rtsp://admin:PASSWORD@192.0.2.30:554/cam/realmonitor?channel=0&subtype=0
+          roles: [record]
+        - path: rtsp://admin:PASSWORD@192.0.2.30:554/cam/realmonitor?channel=0&subtype=1
+          roles: [detect]
+    onvif:
+      host: 192.0.2.20        # the machine running PTZ Vision Proxy, not the camera
+      port: 2004              # this camera's proxy port
+      user: admin             # the camera's ONVIF account
+      password: PASSWORD
+```
+
+In the app, add the camera with the *XiongMai iCSee A28b* type, ONVIF port 8899 and the main stream above (or a
+go2rtc frame URL as the snapshot URL).
+
+Limits:
+
+- The camera has no zoom lens, but it advertises zoom and focus. Frigate shows zoom controls that do nothing
+  useful.
+- GetStatus always reports x=-1, y=-1 and IDLE. It is not a position, so the driver does not use it.
+- The pulse speed, the 10 s per unit scale, the 0.2 s shortest pulse and the 2.5 s motion latency are starting
+  values, not measurements. How precise alignment gets on this camera is unknown until it has been tested on
+  hardware.
+
 ## Quick start (no camera needed)
 
 You need [Docker](https://docs.docker.com/get-docker/) with Compose.
@@ -256,6 +320,8 @@ enabled by `ENABLE_SIMULATION=true` in `.env.example`; set it to `false` once yo
   password. This account is used for both ONVIF (port **2020**) and RTSP.
 - **Gwell / Yoosee A28b:** make sure RTSP/ONVIF ("NVR connection") is enabled in the Yoosee app; a factory reset
   turns it off. ONVIF listens on port **5000**. See [Gwell / Yoosee A28b](#gwell--yoosee-a28b) for streams.
+- **XiongMai iCSee A28b:** use the camera account from the iCSee app. ONVIF listens on port **8899**. See
+  [XiongMai iCSee A28b](#xiongmai-icsee-a28b) for streams.
 - Create the presets you want (in the Tapo app or Frigate). A Gwell camera has none: you save them in this app
   after adding the camera.
 - Give the camera a fixed IP address (DHCP reservation in your router).
@@ -266,8 +332,8 @@ Open the web interface and click **Add camera**:
 
 | Field | What to enter |
 | --- | --- |
-| Camera type | The driver: *TP-Link Tapo* or *Gwell / Yoosee A28b*. The ONVIF port follows it. |
-| Camera IP address / ONVIF port | The camera's IP, port `2020` for Tapo, `5000` for Gwell. |
+| Camera type | The driver: *TP-Link Tapo*, *Gwell / Yoosee A28b* or *XiongMai iCSee A28b*. The ONVIF port follows it. |
+| Camera IP address / ONVIF port | The camera's IP, port `2020` for Tapo, `5000` for Gwell, `8899` for XiongMai. |
 | Username / Password | The camera account from step 1. |
 | RTSP stream URL | `rtsp://USER:PASS@CAMERA-IP:554/stream1` (main, high-resolution stream). |
 | Snapshot URL (optional, recommended) | If Frigate's go2rtc already restreams the camera: `http://FRIGATE-HOST:1984/api/frame.jpeg?src=CAMERA-NAME`. Pictures then take a fraction of a second and no extra connection to the camera is opened. |

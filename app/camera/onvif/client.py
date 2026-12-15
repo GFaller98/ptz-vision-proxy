@@ -106,24 +106,31 @@ class OnvifCameraClient(StreamPictures):
     # -- PTZ --------------------------------------------------------------------------------
     def _discover_sync(self) -> tuple[str, Capabilities, list[CameraPresetInfo]]:
         def run():
-            config = getattr(self._profile, "PTZConfiguration", None)
             presets = self._ptz.GetPresets({"ProfileToken": self._token}) or []
-            try:
-                self._ptz.GetStatus({"ProfileToken": self._token})
-                status = True
-            except Exception:
-                status = False
-            caps = Capabilities(
-                relative_move=bool(getattr(config, "DefaultRelativePanTiltTranslationSpace", None)),
-                continuous_move=bool(getattr(config, "DefaultContinuousPanTiltVelocitySpace", None)),
-                absolute_move=bool(getattr(config, "DefaultAbsolutePantTiltPositionSpace", None))
-                or bool(getattr(config, "DefaultAbsolutePanTiltPositionSpace", None)),
-                status=status,
-            )
+            caps = self._capabilities()
             infos = [CameraPresetInfo(str(p.token), str(getattr(p, "Name", None) or p.token)) for p in presets]
             return self._token, caps, infos
 
         return self._call(run)
+
+    def _capabilities(self) -> Capabilities:
+        """What the camera supports, from the profile's PTZ configuration and a GetStatus probe.
+
+        Runs under the client lock, connected. Drivers override it when the camera's answers mislead.
+        """
+        config = getattr(self._profile, "PTZConfiguration", None)
+        try:
+            self._ptz.GetStatus({"ProfileToken": self._token})
+            status = True
+        except Exception:
+            status = False
+        return Capabilities(
+            relative_move=bool(getattr(config, "DefaultRelativePanTiltTranslationSpace", None)),
+            continuous_move=bool(getattr(config, "DefaultContinuousPanTiltVelocitySpace", None)),
+            absolute_move=bool(getattr(config, "DefaultAbsolutePantTiltPositionSpace", None))
+            or bool(getattr(config, "DefaultAbsolutePanTiltPositionSpace", None)),
+            status=status,
+        )
 
     async def discover(self) -> tuple[str, Capabilities, list[CameraPresetInfo]]:
         return await asyncio.to_thread(self._discover_sync)

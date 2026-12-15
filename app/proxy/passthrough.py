@@ -12,7 +12,8 @@ it is (profiles, presets, manual pan/tilt) – the proxy only steps in for:
 
 A camera driver can change this through its proxy hooks (app/camera/drivers/base.py). The Tapo driver
 uses none; the simulated camera answers every request itself; the Gwell driver answers most PTZ requests
-itself and forwards only what the camera handles.
+itself and forwards only what the camera handles; the XiongMai driver refuses RelativeMove and AbsoluteMove,
+which stall that camera, and forwards the rest.
 """
 
 import asyncio

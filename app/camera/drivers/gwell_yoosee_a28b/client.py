@@ -48,7 +48,7 @@ import numpy as np
 from app.camera.base import CameraCommandError, CameraPresetInfo, Capabilities, MoveTooSmall
 from app.camera.drivers.gwell_yoosee_a28b.soap import continuous_move_body, envelope, wsse_header
 from app.camera.onvif.soap import SOAP_MEDIA_TYPE
-from app.camera.pictures import StreamPictures
+from app.camera.pictures import StreamPictures, ptz_lens
 
 logger = logging.getLogger(__name__)
 
@@ -73,19 +73,6 @@ DEFAULT_PROFILE = "IPCProfilesToken0"
 def burst_units() -> float:
     """The smallest move the camera can make, in units: one burst."""
     return BURST_SECONDS / SECONDS_PER_UNIT
-
-
-def ptz_lens(frame: np.ndarray) -> np.ndarray:
-    """The PTZ lens of a dual-lens picture.
-
-    A dual-lens A28b stacks its two lenses in one frame (1920x2160 main, 864x976 sub): the fixed wide lens
-    on top and the moving lens below. A frame taller than it is wide is such a stack, and only its bottom
-    half follows the motor. Single-lens frames pass unchanged.
-    """
-    height, width = frame.shape[:2]
-    if height > width:
-        return frame[height // 2:].copy()
-    return frame
 
 
 @dataclass

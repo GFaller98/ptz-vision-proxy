@@ -40,3 +40,17 @@ class StreamPictures:
     def close(self) -> None:
         if self._rtsp is not None:
             self._rtsp.close()
+
+
+def ptz_lens(frame: np.ndarray) -> np.ndarray:
+    """The PTZ lens of a dual-lens picture.
+
+    Some dual-lens cameras stack both lenses in one frame: the fixed wide lens on top and the moving lens
+    below. The Gwell A28b sends 1920x2160 (main) and 864x976 (sub), the XiongMai A28b 2304x2592 (main). A
+    frame taller than it is wide is such a stack, and only its bottom half follows the motor. Single-lens
+    frames pass unchanged.
+    """
+    height, width = frame.shape[:2]
+    if height > width:
+        return frame[height // 2:].copy()
+    return frame
