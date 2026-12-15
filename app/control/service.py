@@ -8,13 +8,13 @@ from app.camera.registry import get_client
 from app.control.aligner import AlignOutcome, align
 from app.control.calibration import CalibrationError, calibrate
 from app.control.jobs import Job, JobCancelled, JobManager
-from app.control.references import build_target, capture_pair, save_reference
+from app.control.references import MAX_SAMPLES_PER_STATE, build_target, capture_pair, save_reference
 from app.control.settle import wait_until_still
 from app.core.credentials import CredentialService
 from app.core.events import record_event
 from app.database import SessionLocal
 from app.models import Camera, Preset, Reference
-from app.vision.lighting import describe, similarity
+from app.vision.lighting import describe, similarity, state_of
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +77,8 @@ class AlignmentService:
                 # corrects the drift of the dead-reckoned position.
                 client.set_pose(preset.pose_pan, preset.pose_tilt)
             record_event(camera.id, f"align_{outcome.status}", f"{preset.name}: {outcome.message}", preset_id=preset.id,
-                         level=LEVELS.get(outcome.status, "info"), details={**outcome.as_dict(), "source": source})
+                         level=LEVELS.get(outcome.status, "info"),
+                         details={**outcome.as_dict(), "source": source, **lighting_details(outcome)})
             if outcome.ok:
                 await self._maybe_suggest_reference(db, client, preset, outcome, job)
             return outcome.as_dict()
@@ -90,12 +91,18 @@ class AlignmentService:
         if frame is None or outcome.final_match is None:
             return
         lighting = describe(frame)
+        state = lighting["state"]
         active = [r for r in preset.references if r.status == "active"]
         suggested = [r for r in preset.references if r.status == "suggested"]
+        same_state = [r for r in active if state_of(r.lighting) == state]
         closest = max((similarity(lighting, r.lighting) for r in active), default=0.0)
-        if closest >= 0.6 and outcome.confidence >= 0.7:
+        # A lighting state with no saved view of its own always deserves one, even when another state matched.
+        if same_state and closest >= 0.6 and outcome.confidence >= 0.7:
             return
-        if len(suggested) >= 3 or any(similarity(lighting, r.lighting) > 0.8 for r in suggested):
+        if len(same_state) >= MAX_SAMPLES_PER_STATE:
+            return
+        # At most one waiting suggestion per state (three in total).
+        if len(suggested) >= 3 or any(state_of(r.lighting) == state for r in suggested):
             return
         try:
             first, stable = await capture_pair(client, cancel=job.cancel_token)
@@ -150,3 +157,13 @@ class AlignmentService:
             return {"ok": True, "message": message, "summary": summary}
         finally:
             db.close()
+
+
+def lighting_details(outcome: AlignOutcome) -> dict:
+    """Lighting of the last frame and of the view it matched, for the per-state statistics."""
+    details: dict = {}
+    if outcome.final_frame is not None:
+        details["lighting_state"] = describe(outcome.final_frame)["state"]
+    if outcome.final_match is not None:
+        details["reference_state"] = state_of(outcome.final_match.ref.lighting)
+    return details

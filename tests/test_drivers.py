@@ -1,6 +1,5 @@
 import dataclasses
 import logging
-import typing
 import xml.etree.ElementTree as ET
 from types import SimpleNamespace
 
@@ -9,6 +8,7 @@ import pytest
 from fastapi import Response
 from lxml.etree import QName
 from onvif.exceptions import ONVIFError
+from pydantic import ValidationError
 from zeep.exceptions import Fault
 
 import app.camera.drivers as drivers_module
@@ -66,8 +66,15 @@ def test_every_driver_describes_itself_consistently(driver_id):
     data = driver.as_dict()
     assert data["id"] == driver_id and set(data["capabilities"]) >= {
         "relative_move_native", "presets", "status_reliable", "stop_supported", "motion_latency", "nudge_fallback"}
-    accepted = set(typing.get_args(CameraConnection.model_fields["adapter_type"].annotation))
-    assert driver_id in accepted and set(ALIASES) <= accepted
+    # The API accepts every driver id and alias as adapter_type; other values fail on that field.
+    for value in (driver_id, *ALIASES):
+        try:
+            CameraConnection(adapter_type=value)
+        except ValidationError as exc:  # missing host or credentials is fine here; a rejected driver is not
+            assert all(error["loc"] != ("adapter_type",) for error in exc.errors()), exc
+    with pytest.raises(ValidationError) as rejected:
+        CameraConnection(adapter_type="not-a-driver")
+    assert rejected.value.errors()[0]["loc"] == ("adapter_type",)
 
 
 def test_tapo_driver_builds_a_tapo_client_with_tapo_values():

@@ -132,7 +132,7 @@ async def test_validation_messages_are_readable():
         assert "Please fill in" in response.text
 
 
-async def test_footer_and_health_show_one_version():
+async def test_health_reports_the_package_version():
     import tomllib
     from pathlib import Path
 
@@ -143,8 +143,21 @@ async def test_footer_and_health_show_one_version():
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://ui.local") as client:
         health = (await client.get("/api/health")).json()
         assert health["status"] == "ok" and health["app_version"] == __version__
-        page = (await client.get("/login")).text
-        assert f"PTZ Vision Proxy v{__version__}" in page
-        assert '<a href="mailto:contato@gfaller.dev">GFaller.dev</a>' in page
+
+
+async def test_simulator_state_can_be_read_back():
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://ui.local") as client:
         await client.post("/login", data={"username": "admin", "password": "correct-horse-battery"})
-        assert "Envisioned by" in (await client.get("/")).text
+        created = await client.post("/api/cameras", json={"name": "Sim state", "adapter_type": "simulation", "proxy_port": 2153})
+        assert created.status_code == 201, created.text
+        camera_id = created.json()["camera"]["id"]
+        try:
+            SimulatorCameraClient.reset(camera_id, inverted=True, seed=1)
+            state = (await client.get(f"/api/cameras/{camera_id}/simulate")).json()
+            assert state == {"lighting": "day", "inverted": True}
+            await client.post(f"/api/cameras/{camera_id}/simulate", json={"inverted": False, "lighting": "night_ir"})
+            state = (await client.get(f"/api/cameras/{camera_id}/simulate")).json()
+            assert state == {"lighting": "night_ir", "inverted": False}
+        finally:
+            await proxies.stop_camera(camera_id)
+            await client.delete(f"/api/cameras/{camera_id}")

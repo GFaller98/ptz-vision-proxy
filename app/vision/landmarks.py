@@ -95,7 +95,48 @@ def auto_region(
             badge, reason = "red", "Looks the same as nearby areas (repeating pattern or straight lines only). Try a corner, sign or mailbox"
     size, (x1, y1, width, height), distinct, texture = chosen
     box = (x1 / w, y1 / h, width / w, height / h)
+    return _final_checks(s, box, badge, reason, distinct, texture, overlay_cells, ignore_cells, s_stable)
 
+
+def grade_box(
+    s: np.ndarray,
+    box: tuple[float, float, float, float],
+    overlay_cells: list[int] = (),
+    ignore_cells: list[int] = (),
+    max_shift_fraction: float = 0.2,
+    s_stable: np.ndarray | None = None,
+) -> Candidate:
+    """Grade a box the user placed (normalised x, y, w, h) with the same checks as a click, without resizing it."""
+    h, w = s.shape
+    x1 = int(np.clip(round(box[0] * w), 0, w - 2))
+    y1 = int(np.clip(round(box[1] * h), 0, h - 2))
+    width = int(np.clip(round(box[2] * w), 2, w - x1))
+    height = int(np.clip(round(box[3] * h), 2, h - y1))
+    distinct, texture = _score(s, (x1, y1, width, height), int(max_shift_fraction * w), float(s.mean()))
+    if distinct >= GOOD_DISTINCT and texture >= GOOD_TEXTURE:
+        badge, reason = "green", "Distinctive fixed detail"
+    elif distinct >= OK_DISTINCT and texture >= OK_TEXTURE:
+        badge, reason = "yellow", "Usable, but parts of it look similar to nearby areas"
+    elif texture < OK_TEXTURE:
+        badge, reason = "red", "Not enough detail here (flat area like sky, lawn or plain wall)"
+    else:
+        badge, reason = "red", "Looks the same as nearby areas (repeating pattern or straight lines only). Try a corner, sign or mailbox"
+    return _final_checks(s, (x1 / w, y1 / h, width / w, height / h), badge, reason, distinct, texture,
+                         overlay_cells, ignore_cells, s_stable)
+
+
+def _final_checks(
+    s: np.ndarray,
+    box: tuple[float, float, float, float],
+    badge: str,
+    reason: str,
+    distinct: float,
+    texture: float,
+    overlay_cells: list[int],
+    ignore_cells: list[int],
+    s_stable: np.ndarray | None,
+) -> Candidate:
+    """Checks that apply to any box: does it change on its own, is it the clock, is it in a dead zone."""
     stability = 1.0
     if s_stable is not None:
         found = find_box(s, s_stable, LandmarkBox("probe", *box), max_shift=4)

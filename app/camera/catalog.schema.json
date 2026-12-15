@@ -1,0 +1,408 @@
+{
+  "$defs": {
+    "CatalogModel": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z0-9]+(_[a-z0-9]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "driver": {
+          "description": "A key of DRIVERS",
+          "title": "Driver",
+          "type": "string"
+        },
+        "vendor": {
+          "title": "Vendor",
+          "type": "string"
+        },
+        "brand_aliases": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Brand Aliases",
+          "type": "array"
+        },
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "model_aliases": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Model Aliases",
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "tested",
+            "unverified",
+            "fallback"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "distinguish": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Distinguish"
+        },
+        "onvif": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Onvif"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rtsp": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rtsp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "picture": {
+          "$ref": "#/$defs/Picture"
+        },
+        "hints": {
+          "$ref": "#/$defs/Hints"
+        },
+        "docs": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Docs"
+        }
+      },
+      "required": [
+        "id",
+        "driver",
+        "vendor",
+        "brand_aliases",
+        "model",
+        "model_aliases",
+        "status",
+        "distinguish",
+        "onvif",
+        "rtsp",
+        "picture",
+        "hints",
+        "docs"
+      ],
+      "title": "CatalogModel",
+      "type": "object"
+    },
+    "Fingerprint": {
+      "additionalProperties": false,
+      "description": "GetDeviceInformation fields. firmware is matched against FirmwareVersion.",
+      "properties": {
+        "manufacturer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FingerprintField"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FingerprintField"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "hardware_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FingerprintField"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "firmware": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FingerprintField"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "Fingerprint",
+      "type": "object"
+    },
+    "FingerprintField": {
+      "additionalProperties": false,
+      "properties": {
+        "regex": {
+          "description": "Python regular expression, anchored with ^",
+          "title": "Regex",
+          "type": "string"
+        },
+        "flags": {
+          "anyOf": [
+            {
+              "const": "i",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "'i' for a case-insensitive match",
+          "title": "Flags"
+        },
+        "verified": {
+          "description": "true only when the value was seen on real hardware",
+          "title": "Verified",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "regex",
+        "verified"
+      ],
+      "title": "FingerprintField",
+      "type": "object"
+    },
+    "Hints": {
+      "additionalProperties": false,
+      "properties": {
+        "account": {
+          "title": "Account",
+          "type": "string"
+        },
+        "stream": {
+          "title": "Stream",
+          "type": "string"
+        },
+        "setup": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Setup",
+          "type": "array"
+        }
+      },
+      "required": [
+        "account",
+        "stream",
+        "setup"
+      ],
+      "title": "Hints",
+      "type": "object"
+    },
+    "Onvif": {
+      "additionalProperties": false,
+      "properties": {
+        "ports": {
+          "description": "The first one is the driver's default_onvif_port",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 1,
+          "title": "Ports",
+          "type": "array"
+        },
+        "device_service_path": {
+          "title": "Device Service Path",
+          "type": "string"
+        },
+        "auth": {
+          "enum": [
+            "ws_security",
+            "digest",
+            "ignored"
+          ],
+          "title": "Auth",
+          "type": "string"
+        },
+        "close_connection": {
+          "description": "Send Connection: close (the camera drops kept-alive sockets)",
+          "title": "Close Connection",
+          "type": "boolean"
+        },
+        "fingerprint": {
+          "$ref": "#/$defs/Fingerprint"
+        },
+        "lenses": {
+          "enum": [
+            "single",
+            "stacked",
+            "stacked_or_single"
+          ],
+          "title": "Lenses",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ports",
+        "device_service_path",
+        "auth",
+        "close_connection",
+        "fingerprint",
+        "lenses"
+      ],
+      "title": "Onvif",
+      "type": "object"
+    },
+    "Picture": {
+      "additionalProperties": false,
+      "properties": {
+        "prefer": {
+          "enum": [
+            "rtsp",
+            "go2rtc_frame"
+          ],
+          "title": "Prefer",
+          "type": "string"
+        }
+      },
+      "required": [
+        "prefer"
+      ],
+      "title": "Picture",
+      "type": "object"
+    },
+    "Rtsp": {
+      "additionalProperties": false,
+      "properties": {
+        "port": {
+          "title": "Port",
+          "type": "integer"
+        },
+        "direct_read": {
+          "description": "false: the app cannot read the camera's RTSP itself (use go2rtc)",
+          "title": "Direct Read",
+          "type": "boolean"
+        },
+        "streams": {
+          "items": {
+            "$ref": "#/$defs/Stream"
+          },
+          "title": "Streams",
+          "type": "array"
+        }
+      },
+      "required": [
+        "port",
+        "direct_read",
+        "streams"
+      ],
+      "title": "Rtsp",
+      "type": "object"
+    },
+    "Stream": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "enum": [
+            "main",
+            "sub"
+          ],
+          "title": "Id",
+          "type": "string"
+        },
+        "path": {
+          "description": "Path and query after rtsp://HOST:PORT",
+          "title": "Path",
+          "type": "string"
+        },
+        "resolution": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Resolution"
+        },
+        "recommended": {
+          "title": "Recommended",
+          "type": "boolean"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        }
+      },
+      "required": [
+        "id",
+        "path",
+        "resolution",
+        "recommended"
+      ],
+      "title": "Stream",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "title": "$Schema",
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "models": {
+      "items": {
+        "$ref": "#/$defs/CatalogModel"
+      },
+      "title": "Models",
+      "type": "array"
+    }
+  },
+  "required": [
+    "$schema",
+    "version",
+    "models"
+  ],
+  "title": "CatalogFile",
+  "type": "object"
+}

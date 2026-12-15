@@ -1,3 +1,12 @@
+# Front-end build. Runs on the build machine's platform; the output is plain files.
+FROM --platform=$BUILDPLATFORM node:24-alpine AS web
+WORKDIR /web
+RUN corepack enable
+COPY frontend/package.json frontend/pnpm-lock.yaml ./
+RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile
+COPY frontend/ ./
+RUN pnpm build
+
 FROM python:3.12-slim AS base
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libglib2.0-0 libgomp1 tini && \
@@ -21,6 +30,7 @@ LABEL org.opencontainers.image.title="PTZ Vision Proxy" org.opencontainers.image
 RUN useradd --create-home --uid 10001 appuser
 COPY LICENSE ./
 COPY app ./app
+COPY --from=web /web/dist ./app/web
 RUN mkdir -p /data /references /logs && chown -R appuser:appuser /data /references /logs /app
 USER appuser
 EXPOSE 8080

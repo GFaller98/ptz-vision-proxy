@@ -1,0 +1,58 @@
+import { queryOptions } from '@tanstack/react-query';
+
+import { limiter } from '@/lib/limiter';
+
+import { apiBlob, isRetryable } from '../client';
+import { qk } from '../keys';
+import type { LightingState, LiveLighting } from '../types';
+
+export interface Snapshot {
+  blob: Blob;
+  /** When the picture arrived (ms since epoch). */
+  at: number;
+  /** Lighting the server measured on this frame, when it sends X-Lighting-* headers. */
+  lighting?: LiveLighting;
+}
+
+const STATES: readonly LightingState[] = ['day', 'night_color', 'night_ir'];
+
+export function parseLighting(headers: Headers): LiveLighting | undefined {
+  const state = headers.get('X-Lighting-State') as LightingState | null;
+  if (!state || !STATES.includes(state)) return undefined;
+  const number = (name: string) => {
+    const value = headers.get(name);
+    return value === null || value === '' || Number.isNaN(Number(value)) ? null : Number(value);
+  };
+  return {
+    state,
+    brightness: number('X-Lighting-Brightness'),
+    saturation: number('X-Lighting-Saturation'),
+    borderline: headers.get('X-Lighting-Borderline') === 'true',
+  };
+}
+
+/**
+ * One live picture. Goes through limiter.snapshot (3 per tab). structuralSharing is off: a Blob cannot be
+ * compared, and every poll is a new picture. Callers pass the poll interval (see snapshotInterval).
+ */
+export const snapshotQuery = (cameraId: string, width: number) =>
+  queryOptions({
+    queryKey: qk.snapshot(cameraId, width),
+    queryFn: ({ signal }) =>
+      limiter.snapshot.run(async (): Promise<Snapshot> => {
+        const { blob, headers } = await apiBlob(
+          `/api/cameras/${encodeURIComponent(cameraId)}/snapshot?w=${width}`,
+          signal,
+        );
+        return { blob, at: Date.now(), lighting: parseLighting(headers) };
+      }, signal),
+    structuralSharing: false,
+    staleTime: 0,
+    retry: (failureCount, error) => isRetryable(error) && failureCount < 2,
+  });
+
+/** After a failed poll the next one waits longer: min(3 x base, 30 s). */
+export function snapshotInterval(baseMs: number | false, failed: boolean): number | false {
+  if (baseMs === false) return false;
+  return failed ? Math.min(3 * baseMs, 30_000) : baseMs;
+}

@@ -1,9 +1,11 @@
 import asyncio
+import base64
 import datetime as dt
 import os
 import shutil
 import time
 import uuid
+from collections import OrderedDict
 from pathlib import Path
 
 import cv2
@@ -11,10 +13,11 @@ import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import desc, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app import __version__
 from app.api import schemas
+from app.api import schemas_out as out
 from app.camera.drivers import DRIVERS, get_driver, resolve_driver_id
 from app.camera.drivers.base import ConnectionSettings
 from app.camera.drivers.simulation.client import SimulatorCameraClient
@@ -25,23 +28,29 @@ from app.control.calibration import Calibration
 from app.control.jobs import JobBusy
 from app.control.motion import move_by
 from app.control.references import (
+    SampleLimitReached,
     add_landmark,
     build_target,
     capture_pair,
+    check_sample_limits,
     delete_reference,
     estimate_offset,
     master_of,
     overlay_cells,
     rebase_master,
     revalidate_landmarks,
+    samples_in_state,
     save_reference,
+    set_state,
     stable_path,
     suggest_landmarks,
+    update_landmark_box,
 )
 from app.core.events import record_event
 from app.database import get_db
 from app.models import Camera, Event, Landmark, Preset, Reference
 from app.runtime import alignment, credentials, jobs, proxies
+from app.vision.lighting import STATE_IDS, STATES, describe, state_of
 
 router = APIRouter(prefix="/api")
 
@@ -52,10 +61,15 @@ def require_admin(request: Request) -> None:
 
 
 admin = [Depends(require_admin)]
+_JPEG: dict = {200: {"content": {"image/jpeg": {}}, "description": "A JPEG picture"}}
 
-# Frames captured for "save this view" are kept briefly so the user confirms exactly what they saw.
+# Frames captured for "save this view" and "check" are kept briefly so the user confirms exactly what they saw.
 _captures: dict[str, tuple[str, np.ndarray, np.ndarray, float]] = {}
+# Frames from the background alignment readout live in their own pool, the last few per camera, so polling
+# the dashboard never evicts a picture the user is about to save.
+_alignment_captures: dict[str, OrderedDict[str, tuple[str, np.ndarray, np.ndarray, float]]] = {}
 CAPTURE_TTL = 600
+ALIGNMENT_CAPTURES_PER_CAMERA = 2
 
 
 def _keep_capture(owner_id: str, frame: np.ndarray, stable: np.ndarray) -> str:
@@ -67,6 +81,28 @@ def _keep_capture(owner_id: str, frame: np.ndarray, stable: np.ndarray) -> str:
     capture_id = uuid.uuid4().hex
     _captures[capture_id] = (owner_id, frame, stable, now)
     return capture_id
+
+
+def _keep_alignment_capture(camera_id: str, owner_id: str, frame: np.ndarray) -> str:
+    now = time.time()
+    for camera_pool in _alignment_captures.values():
+        for key in [k for k, v in camera_pool.items() if now - v[3] > CAPTURE_TTL]:
+            camera_pool.pop(key, None)
+    pool = _alignment_captures.setdefault(camera_id, OrderedDict())
+    while len(pool) >= ALIGNMENT_CAPTURES_PER_CAMERA:
+        pool.popitem(last=False)
+    capture_id = uuid.uuid4().hex
+    pool[capture_id] = (owner_id, frame, frame, now)
+    return capture_id
+
+
+def _find_capture(capture_id: str) -> tuple[str, np.ndarray, np.ndarray, float] | None:
+    item = _captures.get(capture_id)
+    if item is None:
+        item = next((pool[capture_id] for pool in _alignment_captures.values() if capture_id in pool), None)
+    if item is not None and time.time() - item[3] > CAPTURE_TTL:
+        return None
+    return item
 
 
 def iso(value: dt.datetime | None) -> str | None:
@@ -83,6 +119,16 @@ def _jpeg(frame: np.ndarray, width: int | None = None) -> Response:
     if not ok:
         raise HTTPException(500, "could not encode image")
     return Response(data.tobytes(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+def _preview_data_url(frame: np.ndarray, width: int = 320) -> str:
+    """A small JPEG of the frame as a data URL, for the add-camera test step."""
+    if frame.shape[1] > width:
+        frame = cv2.resize(frame, (width, int(frame.shape[0] * width / frame.shape[1])), interpolation=cv2.INTER_AREA)
+    ok, data = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 70])
+    if not ok:
+        return ""
+    return "data:image/jpeg;base64," + base64.b64encode(data.tobytes()).decode("ascii")
 
 
 # -- serialisers ---------------------------------------------------------------------------------
@@ -103,6 +149,7 @@ def preset_out(preset: Preset) -> dict:
         "lighting_labels": sorted({r.label for r in active}),
         "last_status": preset.last_status, "last_result": preset.last_result or {},
         "last_run_at": iso(preset.last_run_at),
+        "lighting_states": [state for state in STATE_IDS if any(state_of(r.lighting) == state for r in active)],
     }
 
 
@@ -137,11 +184,13 @@ def camera_out(camera: Camera, with_presets: bool = False) -> dict:
 
 def reference_out(reference: Reference) -> dict:
     return {
-        "id": reference.id, "label": reference.label, "lighting": reference.lighting, "status": reference.status,
+        "id": reference.id, "label": reference.label, "lighting": reference.lighting or None, "status": reference.status,
         "is_master": reference.is_master, "offset": [round(reference.offset_x, 1), round(reference.offset_y, 1)],
         "width": reference.width, "height": reference.height, "use_count": reference.use_count,
         "last_used_at": iso(reference.last_used_at),
         "created_at": iso(reference.created_at), "image_url": f"/api/references/{reference.id}/image",
+        "state": state_of(reference.lighting),
+        "state_source": "manual" if (reference.lighting or {}).get("state_source") == "manual" else "detected",
     }
 
 
@@ -165,7 +214,75 @@ def preset_detail(preset: Preset) -> dict:
         "landmark_list": [landmark_out(m) for m in preset.landmarks],
         "camera": {"id": preset.camera.id, "name": preset.camera.name, "calibrated": bool(preset.camera.calibration),
                    "tolerance_px": preset.camera.tolerance_px},
+        "lighting_slots": lighting_slots(preset),
     }
+
+
+STATS_DAYS = 30
+STATS_EVENTS = 200
+
+
+def _median(values: list[float]) -> float | None:
+    return round(float(np.median(values)), 3) if values else None
+
+
+def _stats_part(runs: list[dict]) -> dict | None:
+    if not runs:
+        return None
+    ok = [d for d in runs if d.get("status") in {"aligned", "improved"}]
+    return {"runs": len(runs), "aligned_rate": round(len(ok) / len(runs), 3),
+            "median_confidence": _median([float(d["confidence"]) for d in runs if d.get("confidence")])}
+
+
+def _slot_stats(details: list[dict], state: str) -> dict | None:
+    """How alignments went in one lighting state: overall, with its own sample and with a borrowed one."""
+    runs = [d for d in details if d.get("lighting_state") == state]
+    if not runs:
+        return None
+    own = [d for d in runs if d.get("reference_state") == state]
+    borrowed = [d for d in runs if d.get("reference_state") and d.get("reference_state") != state]
+    errors = [max(abs(float(v)) for v in d["offset_px"]) for d in runs
+              if d.get("status") in {"aligned", "improved"} and d.get("offset_px")]
+    overall = _stats_part(runs)
+    return {**overall, "median_error_px": _median(errors), "own_sample_rate": round(len(own) / len(runs), 3),
+            "own": _stats_part(own), "borrowed": _stats_part(borrowed)}
+
+
+def _recent_align_details(preset: Preset) -> list[dict]:
+    db = object_session(preset)
+    if db is None:
+        return []
+    since = dt.datetime.now(dt.UTC).replace(tzinfo=None) - dt.timedelta(days=STATS_DAYS)
+    query = (select(Event.details).where(Event.preset_id == preset.id, Event.kind.like("align_%"),
+                                        Event.created_at >= since)
+             .order_by(desc(Event.created_at)).limit(STATS_EVENTS))
+    return [d for d in db.scalars(query) if isinstance(d, dict)]
+
+
+def lighting_slots(preset: Preset) -> list[dict]:
+    """The preset's saved views grouped by lighting state, with landmark health and alignment stats per state."""
+    details = _recent_align_details(preset)
+    enabled = [m for m in preset.landmarks if m.enabled]
+    slots = []
+    for state, label in STATES:
+        active = samples_in_state(preset, state)
+        suggested = samples_in_state(preset, state, "suggested")
+        has_master = any(r.is_master for r in active)
+        ok = 0
+        for landmark in enabled:
+            if landmark.badge == "red":
+                continue
+            quality = landmark.quality or {}
+            if (has_master and quality.get("base", {}).get("badge", landmark.badge) != "red") or any(
+                    quality.get(r.id, {}).get("ok") for r in active if not r.is_master):
+                ok += 1
+        slots.append({
+            "state": state, "label": label, "active_ids": [r.id for r in active],
+            "suggested_ids": [r.id for r in suggested], "has_master": has_master,
+            "landmarks_ok": ok if active else 0, "landmarks_total": len(enabled),
+            "stats": _slot_stats(details, state),
+        })
+    return slots
 
 
 def _camera(db: Session, camera_id: str) -> Camera:
@@ -208,28 +325,32 @@ async def _sync_presets(db: Session, camera: Camera) -> list[str]:
 
 
 # -- health & camera CRUD ------------------------------------------------------------------------
-@router.get("/health")
+@router.get("/health", response_model=out.HealthOut)
 async def health() -> dict:
     # APP_VERSION is baked in by scripts/push-image-to-server.ps1; the deploy smoke test checks it.
     return {"status": "ok", "version": os.environ.get("APP_VERSION", "dev"), "app_version": __version__}
 
 
-@router.get("/settings", dependencies=admin)
+@router.get("/settings", response_model=out.SettingsOut, dependencies=admin)
 async def ui_settings() -> dict:
     return {"simulation_enabled": get_settings().enable_simulation}
 
 
-@router.get("/drivers", dependencies=admin)
+@router.get("/drivers", response_model=list[out.DriverOut], dependencies=admin)
 async def list_drivers() -> list[dict]:
     simulation = get_settings().enable_simulation
     return [driver.as_dict() for driver in DRIVERS.values() if simulation or not driver.info.simulated]
 
 
-@router.post("/cameras/test", dependencies=admin)
-async def test_connection(payload: schemas.CameraConnection) -> dict:
+@router.post("/cameras/test", response_model=out.TestConnectionOut, dependencies=admin)
+async def test_connection(payload: schemas.CameraTestIn) -> dict:
     driver = get_driver(payload.adapter_type)
     if not driver.info.needs_connection:
-        return {"onvif": {"ok": True, "message": "Simulated camera"}, "image": {"ok": True, "message": "Simulated image"}}
+        image = {"ok": True, "message": "Simulated image"}
+        if payload.preview:
+            frame = await driver.create_client("preview", ConnectionSettings(), persistent_stream=False).snapshot()
+            image.update(width=int(frame.shape[1]), height=int(frame.shape[0]), preview=_preview_data_url(frame))
+        return {"onvif": {"ok": True, "message": "Simulated camera"}, "image": image}
     connection = ConnectionSettings(payload.onvif_host, payload.onvif_port, payload.onvif_username, payload.onvif_password,
                                     payload.stream_url, payload.snapshot_url)
     client = driver.create_client("", connection, persistent_stream=False)
@@ -246,17 +367,19 @@ async def test_connection(payload: schemas.CameraConnection) -> dict:
         frame = await asyncio.wait_for(client.snapshot(), timeout=15)
         result["image"] = {"ok": True, "message": f"Got a {frame.shape[1]}×{frame.shape[0]} picture.",
                            "width": int(frame.shape[1]), "height": int(frame.shape[0])}
+        if payload.preview:
+            result["image"]["preview"] = _preview_data_url(frame)
     except Exception as exc:
         result["image"] = {"ok": False, "message": f"Could not get a picture: {exc or type(exc).__name__}"}
     return result
 
 
-@router.get("/cameras", dependencies=admin)
+@router.get("/cameras", response_model=list[out.CameraOut], dependencies=admin)
 async def list_cameras(db: Session = Depends(get_db)) -> list[dict]:
     return [camera_out(c, True) for c in db.scalars(select(Camera).order_by(Camera.name))]
 
 
-@router.post("/cameras", status_code=201, dependencies=admin)
+@router.post("/cameras", response_model=out.CameraCreateOut, status_code=201, dependencies=admin)
 async def create_camera(payload: schemas.CameraCreate, db: Session = Depends(get_db)) -> dict:
     if get_driver(payload.adapter_type).info.simulated and not get_settings().enable_simulation:
         raise HTTPException(400, "Simulation is disabled on this server")
@@ -293,12 +416,12 @@ async def create_camera(payload: schemas.CameraCreate, db: Session = Depends(get
     return {"camera": camera_out(camera, True), "warnings": warnings}
 
 
-@router.get("/cameras/{camera_id}", dependencies=admin)
+@router.get("/cameras/{camera_id}", response_model=out.CameraOut, dependencies=admin)
 async def get_camera(camera_id: str, db: Session = Depends(get_db)) -> dict:
     return camera_out(_camera(db, camera_id), True)
 
 
-@router.patch("/cameras/{camera_id}", dependencies=admin)
+@router.patch("/cameras/{camera_id}", response_model=out.CameraUpdateOut, dependencies=admin)
 async def update_camera(camera_id: str, payload: schemas.CameraUpdate, db: Session = Depends(get_db)) -> dict:
     camera = _camera(db, camera_id)
     old_port, old_enabled = camera.proxy_port, camera.enabled
@@ -342,7 +465,7 @@ async def delete_camera(camera_id: str, db: Session = Depends(get_db)) -> Respon
     return Response(status_code=204)
 
 
-@router.post("/cameras/{camera_id}/discover", dependencies=admin)
+@router.post("/cameras/{camera_id}/discover", response_model=out.DiscoverOut, dependencies=admin)
 async def discover(camera_id: str, db: Session = Depends(get_db)) -> dict:
     camera = _camera(db, camera_id)
     try:
@@ -352,17 +475,24 @@ async def discover(camera_id: str, db: Session = Depends(get_db)) -> dict:
     return {"camera": camera_out(camera, True), "warnings": warnings}
 
 
-@router.get("/cameras/{camera_id}/snapshot", dependencies=admin)
+@router.get("/cameras/{camera_id}/snapshot", dependencies=admin, response_class=Response, responses=_JPEG)
 async def snapshot(camera_id: str, w: int = 1280, db: Session = Depends(get_db)) -> Response:
     camera = _camera(db, camera_id)
     try:
         frame = await asyncio.wait_for(get_client(camera, credentials).snapshot(), timeout=15)
     except Exception as exc:
         raise HTTPException(502, f"Could not get a picture from the camera: {exc}") from exc
-    return _jpeg(frame, w)
+    response = _jpeg(frame, w)
+    lighting = describe(frame)
+    response.headers.update({
+        "X-Lighting-State": lighting["state"], "X-Lighting-Brightness": str(lighting["brightness"]),
+        "X-Lighting-Saturation": str(lighting["saturation"]),
+        "X-Lighting-Borderline": "true" if lighting["borderline"] else "false",
+    })
+    return response
 
 
-@router.post("/cameras/{camera_id}/calibrate", dependencies=admin)
+@router.post("/cameras/{camera_id}/calibrate", response_model=out.JobOut, dependencies=admin)
 async def start_calibration(camera_id: str, payload: schemas.CalibrateIn, db: Session = Depends(get_db)) -> dict:
     camera = _camera(db, camera_id)
     try:
@@ -372,7 +502,7 @@ async def start_calibration(camera_id: str, payload: schemas.CalibrateIn, db: Se
     return job.as_dict()
 
 
-@router.post("/cameras/{camera_id}/apply-recommended-tolerance", dependencies=admin)
+@router.post("/cameras/{camera_id}/apply-recommended-tolerance", response_model=out.CameraOut, dependencies=admin)
 async def apply_tolerance(camera_id: str, db: Session = Depends(get_db)) -> dict:
     camera = _camera(db, camera_id)
     cal = Calibration.from_dict(camera.calibration)
@@ -383,18 +513,18 @@ async def apply_tolerance(camera_id: str, db: Session = Depends(get_db)) -> dict
     return camera_out(camera, True)
 
 
-@router.get("/cameras/{camera_id}/job", dependencies=admin)
+@router.get("/cameras/{camera_id}/job", response_model=out.JobOut | None, dependencies=admin)
 async def current_job(camera_id: str) -> dict | None:
     job = jobs.current(camera_id)
     return job.as_dict() if job else None
 
 
-@router.post("/cameras/{camera_id}/cancel", dependencies=admin)
+@router.post("/cameras/{camera_id}/cancel", response_model=out.CancelOut, dependencies=admin)
 async def cancel_job(camera_id: str) -> dict:
     return {"cancelled": await jobs.cancel(camera_id, "stopped from the web page")}
 
 
-@router.post("/cameras/{camera_id}/nudge", dependencies=admin)
+@router.post("/cameras/{camera_id}/nudge", response_model=out.NudgeOut, dependencies=admin)
 async def nudge(camera_id: str, payload: schemas.NudgeIn, db: Session = Depends(get_db)) -> dict:
     """Move the *view* left/right/up/down by roughly px pixels (exact direction needs calibration)."""
     camera = _camera(db, camera_id)
@@ -413,12 +543,22 @@ async def nudge(camera_id: str, payload: schemas.NudgeIn, db: Session = Depends(
     return {"pan": float(pan), "tilt": float(tilt), "calibrated": bool(cal)}
 
 
-@router.post("/cameras/{camera_id}/simulate", dependencies=admin)
-async def simulate(camera_id: str, payload: schemas.SimulationIn, db: Session = Depends(get_db)) -> dict:
+def _simulator_state(db: Session, camera_id: str):
     camera = _camera(db, camera_id)
     if not get_driver(camera.adapter_type).info.simulated:
         raise HTTPException(400, "Only for simulated cameras")
-    state = SimulatorCameraClient.state_for(camera.id)
+    return SimulatorCameraClient.state_for(camera.id)
+
+
+@router.get("/cameras/{camera_id}/simulate", response_model=out.SimulateOut, dependencies=admin)
+async def simulator_state(camera_id: str, db: Session = Depends(get_db)) -> dict:
+    state = _simulator_state(db, camera_id)
+    return {"lighting": state.lighting, "inverted": state.inverted}
+
+
+@router.post("/cameras/{camera_id}/simulate", response_model=out.SimulateOut, dependencies=admin)
+async def simulate(camera_id: str, payload: schemas.SimulationIn, db: Session = Depends(get_db)) -> dict:
+    state = _simulator_state(db, camera_id)
     if payload.lighting:
         state.lighting = payload.lighting
     if payload.inverted is not None:
@@ -426,7 +566,7 @@ async def simulate(camera_id: str, payload: schemas.SimulationIn, db: Session = 
     return {"lighting": state.lighting, "inverted": state.inverted}
 
 
-@router.get("/cameras/{camera_id}/frigate-config", dependencies=admin)
+@router.get("/cameras/{camera_id}/frigate-config", response_model=out.FrigateConfigOut, dependencies=admin)
 async def frigate_config(camera_id: str, request: Request, db: Session = Depends(get_db)) -> dict:
     camera = _camera(db, camera_id)
     host = request.url.hostname or "THIS-SERVER-IP"
@@ -442,12 +582,12 @@ async def frigate_config(camera_id: str, request: Request, db: Session = Depends
 
 
 # -- presets ---------------------------------------------------------------------------------------
-@router.get("/presets/{preset_id}", dependencies=admin)
+@router.get("/presets/{preset_id}", response_model=out.PresetDetailOut, dependencies=admin)
 async def get_preset(preset_id: str, db: Session = Depends(get_db)) -> dict:
     return preset_detail(_preset(db, preset_id))
 
 
-@router.patch("/presets/{preset_id}", dependencies=admin)
+@router.patch("/presets/{preset_id}", response_model=out.PresetDetailOut, dependencies=admin)
 async def patch_preset(preset_id: str, payload: schemas.PresetPatch, db: Session = Depends(get_db)) -> dict:
     preset = _preset(db, preset_id)
     if payload.name is not None and preset.kind == "virtual":
@@ -479,7 +619,7 @@ def _next_virtual_token(camera: Camera) -> str:
     return f"vp{max(numbers, default=0) + 1}"
 
 
-@router.post("/cameras/{camera_id}/presets", status_code=201, dependencies=admin)
+@router.post("/cameras/{camera_id}/presets", response_model=out.PresetDetailOut, status_code=201, dependencies=admin)
 async def create_virtual_preset(camera_id: str, payload: schemas.VirtualPresetIn, db: Session = Depends(get_db)) -> dict:
     """Save where the camera points now as a preset, for cameras that keep no presets themselves."""
     camera = _camera(db, camera_id)
@@ -502,7 +642,7 @@ async def create_virtual_preset(camera_id: str, payload: schemas.VirtualPresetIn
     return preset_detail(preset)
 
 
-@router.delete("/presets/{preset_id}", dependencies=admin)
+@router.delete("/presets/{preset_id}", response_model=out.CameraOut, dependencies=admin)
 async def delete_virtual_preset(preset_id: str, db: Session = Depends(get_db)) -> dict:
     preset = _preset(db, preset_id)
     camera = preset.camera
@@ -523,7 +663,7 @@ async def delete_virtual_preset(preset_id: str, db: Session = Depends(get_db)) -
     return camera_out(camera, True)
 
 
-@router.post("/presets/{preset_id}/goto", dependencies=admin)
+@router.post("/presets/{preset_id}/goto", response_model=out.OkOut, dependencies=admin)
 async def goto_preset(preset_id: str, db: Session = Depends(get_db)) -> dict:
     preset = _preset(db, preset_id)
     if jobs.is_running(preset.camera_id):
@@ -532,7 +672,7 @@ async def goto_preset(preset_id: str, db: Session = Depends(get_db)) -> dict:
     return {"ok": True}
 
 
-@router.post("/presets/{preset_id}/align", dependencies=admin)
+@router.post("/presets/{preset_id}/align", response_model=out.JobOut, dependencies=admin)
 async def align_preset(preset_id: str, payload: schemas.AlignIn | None = None, db: Session = Depends(get_db)) -> dict:
     preset = _preset(db, preset_id)
     try:
@@ -551,7 +691,7 @@ async def _measure(preset: Preset, frame: np.ndarray) -> dict | None:
     match, reasons = await asyncio.to_thread(match_best, target, frame)
     h, w = frame.shape[:2]
     result = {"ok": bool(match), "reason": reasons, "tolerance_px": preset.camera.tolerance_px,
-              "preset_id": preset.id, "preset_name": preset.name}
+              "preset_id": preset.id, "preset_name": preset.name, "lighting": describe(frame)}
     if match:
         hits = {hit.id: hit for hit in match.measurement.hits}
         dx, dy = float(match.d[0]), float(match.d[1])
@@ -560,7 +700,8 @@ async def _measure(preset: Preset, frame: np.ndarray) -> dict | None:
             "within_tolerance": max(abs(dx), abs(dy)) <= preset.camera.tolerance_px,
             "too_far": max(abs(dx), abs(dy)) > preset.camera.max_offset_fraction * w,
             "confidence": round(match.measurement.confidence, 3), "reference": match.ref.label,
-            "method": match.measurement.method,
+            "method": match.measurement.method, "reference_id": match.ref.id,
+            "reference_state": state_of(match.ref.lighting),
             "landmarks": [
                 {"id": m.id, "x": m.x + dx / w, "y": m.y + dy / h, "w": m.w, "h": m.h,
                  "found": bool(hits.get(m.id) and hits[m.id].ok and hits[m.id].agrees)}
@@ -570,7 +711,7 @@ async def _measure(preset: Preset, frame: np.ndarray) -> dict | None:
     return result
 
 
-@router.post("/presets/{preset_id}/check", dependencies=admin)
+@router.post("/presets/{preset_id}/check", response_model=out.CheckOut, dependencies=admin)
 async def check_preset(preset_id: str, db: Session = Depends(get_db)) -> dict:
     """Measure the current view against the saved references without moving the camera."""
     preset = _preset(db, preset_id)
@@ -592,7 +733,7 @@ def _last_called_preset_id(db: Session, camera_id: str) -> str | None:
     )
 
 
-@router.get("/cameras/{camera_id}/alignment", dependencies=admin)
+@router.get("/cameras/{camera_id}/alignment", response_model=out.AlignmentOut, dependencies=admin)
 async def camera_alignment(camera_id: str, db: Session = Depends(get_db)) -> dict:
     """How far the live view is from the preset the camera is at, without moving it.
 
@@ -618,17 +759,17 @@ async def camera_alignment(camera_id: str, db: Session = Depends(get_db)) -> dic
             continue
         # A match against a preset other than the last-called one only counts if it is plausibly that view.
         if result["ok"] and (preset.id == last_id or not result["too_far"]):
-            capture_url = f"/api/captures/{_keep_capture(preset.id, frame, frame)}"
+            capture_url = f"/api/captures/{_keep_alignment_capture(camera.id, preset.id, frame)}"
             return {"state": "measured", **result, "capture_url": capture_url, "last_called": preset.id == last_id}
         if first_failure is None:
             first_failure = result
-    capture_url = f"/api/captures/{_keep_capture(candidates[0].id, frame, frame)}"
+    capture_url = f"/api/captures/{_keep_alignment_capture(camera.id, candidates[0].id, frame)}"
     return {"state": "no_match", "message": "The view does not match any saved preset view",
             **(first_failure or {}), "ok": False, "capture_url": capture_url, "preset_id": candidates[0].id,
             "preset_name": candidates[0].name}
 
 
-@router.post("/presets/{preset_id}/capture", dependencies=admin)
+@router.post("/presets/{preset_id}/capture", response_model=out.CaptureOut, dependencies=admin)
 async def capture_view(preset_id: str, db: Session = Depends(get_db)) -> dict:
     """Step 1 of saving a reference: take the picture and estimate where the saved view is in it."""
     preset = _preset(db, preset_id)
@@ -639,33 +780,41 @@ async def capture_view(preset_id: str, db: Session = Depends(get_db)) -> dict:
     except Exception as exc:
         raise HTTPException(502, f"Could not get a picture from the camera: {exc}") from exc
     capture_id = _keep_capture(preset.id, frame, stable)
-    from app.vision.lighting import describe
+    lighting = describe(frame)
+    estimate = await asyncio.to_thread(estimate_offset, preset, frame)
+    slot = {"state": lighting["state"], "active": len(samples_in_state(preset, lighting["state"])),
+            "suggested": len(samples_in_state(preset, lighting["state"], "suggested"))}
+    return {"capture_id": capture_id, "capture_url": f"/api/captures/{capture_id}", "lighting": lighting,
+            "width": int(frame.shape[1]), "height": int(frame.shape[0]), "estimate": estimate,
+            "first": master_of(preset) is None, "slot": slot}
 
-    return {"capture_id": capture_id, "capture_url": f"/api/captures/{capture_id}", "lighting": describe(frame),
-            "width": int(frame.shape[1]), "height": int(frame.shape[0]), "estimate": estimate_offset(preset, frame),
-            "first": master_of(preset) is None}
 
-
-@router.get("/captures/{capture_id}", dependencies=admin)
+@router.get("/captures/{capture_id}", dependencies=admin, response_class=Response, responses=_JPEG)
 async def capture_image(capture_id: str, w: int = 1920) -> Response:
-    item = _captures.get(capture_id)
+    item = _find_capture(capture_id)
     if not item:
         raise HTTPException(404, "This picture has expired; take a new one")
     return _jpeg(item[1], w)
 
 
-@router.post("/presets/{preset_id}/references", dependencies=admin)
+@router.post("/presets/{preset_id}/references", response_model=out.PresetDetailOut, dependencies=admin)
 async def save_view(preset_id: str, payload: schemas.ReferenceSave, db: Session = Depends(get_db)) -> dict:
     preset = _preset(db, preset_id)
-    item = _captures.pop(payload.capture_id, None)
-    if not item or item[0] != preset.id:
+    item = _captures.get(payload.capture_id)
+    if not item or item[0] != preset.id or time.time() - item[3] > CAPTURE_TTL:
+        _captures.pop(payload.capture_id, None)
         raise HTTPException(404, "This picture has expired; take a new one")
     _, frame, stable, _ = item
     master = master_of(preset)
     if master and (frame.shape[1], frame.shape[0]) != (master.width, master.height):
         raise HTTPException(400, f"Picture size {frame.shape[1]}×{frame.shape[0]} differs from the first reference "
                                  f"({master.width}×{master.height}); use the same stream for all references")
-    reference = save_reference(db, preset, frame, stable, (payload.offset_x, payload.offset_y), label=payload.label)
+    try:
+        reference = save_reference(db, preset, frame, stable, (payload.offset_x, payload.offset_y),
+                                   label=payload.label, state=payload.state)
+    except SampleLimitReached as exc:
+        raise HTTPException(409, str(exc)) from exc
+    _captures.pop(payload.capture_id, None)
     if preset.kind == "virtual" and reference.is_master:
         # A virtual preset is where its master view was saved; alignment and homing aim there.
         pose = getattr(get_client(preset.camera, credentials), "pose", None)
@@ -680,7 +829,7 @@ async def save_view(preset_id: str, payload: schemas.ReferenceSave, db: Session 
     return preset_detail(preset)
 
 
-@router.get("/references/{reference_id}/image", dependencies=admin)
+@router.get("/references/{reference_id}/image", dependencies=admin, response_class=Response, responses=_JPEG)
 async def reference_image(reference_id: str, db: Session = Depends(get_db)) -> Response:
     reference = db.get(Reference, reference_id)
     if not reference or not Path(reference.image_path).is_file():
@@ -688,7 +837,7 @@ async def reference_image(reference_id: str, db: Session = Depends(get_db)) -> R
     return Response(Path(reference.image_path).read_bytes(), media_type="image/jpeg")
 
 
-@router.patch("/references/{reference_id}", dependencies=admin)
+@router.patch("/references/{reference_id}", response_model=out.PresetDetailOut, dependencies=admin)
 async def patch_reference(reference_id: str, payload: schemas.ReferencePatch, db: Session = Depends(get_db)) -> dict:
     reference = db.get(Reference, reference_id)
     if not reference:
@@ -696,12 +845,26 @@ async def patch_reference(reference_id: str, payload: schemas.ReferencePatch, db
     preset = reference.preset
     if payload.label:
         reference.label = payload.label
-    if payload.status == "active" and reference.status != "active":
-        reference.status = "active"
-        db.commit()
-        if master_of(preset) is None:
-            rebase_master(db, preset, reference)
-        record_event(preset.camera_id, "reference_approved", f"{preset.name}: approved reference “{reference.label}”",
+    approving = (payload.status == "active" or payload.is_master) and reference.status != "active"
+    try:
+        if approving:
+            # Check the target state before set_state commits, so a 409 leaves the sample untouched.
+            check_sample_limits(preset, payload.state or state_of(reference.lighting), adding=reference)
+        if payload.state and payload.state != state_of(reference.lighting):
+            set_state(db, reference, payload.state)
+        if approving:
+            reference.status = "active"
+            db.commit()
+            if master_of(preset) is None:
+                rebase_master(db, preset, reference)
+            record_event(preset.camera_id, "reference_approved", f"{preset.name}: approved reference “{reference.label}”",
+                         preset_id=preset.id)
+    except SampleLimitReached as exc:
+        db.rollback()
+        raise HTTPException(409, str(exc)) from exc
+    if payload.is_master and not reference.is_master:
+        rebase_master(db, preset, reference)
+        record_event(preset.camera_id, "reference_main", f"{preset.name}: “{reference.label}” is now the main view",
                      preset_id=preset.id)
     db.commit()
     db.refresh(preset)
@@ -709,7 +872,7 @@ async def patch_reference(reference_id: str, payload: schemas.ReferencePatch, db
     return preset_detail(preset)
 
 
-@router.delete("/references/{reference_id}", dependencies=admin)
+@router.delete("/references/{reference_id}", response_model=out.PresetDetailOut, dependencies=admin)
 async def remove_reference(reference_id: str, db: Session = Depends(get_db)) -> dict:
     reference = db.get(Reference, reference_id)
     if not reference:
@@ -721,7 +884,7 @@ async def remove_reference(reference_id: str, db: Session = Depends(get_db)) -> 
 
 
 # -- landmarks -------------------------------------------------------------------------------------
-@router.post("/presets/{preset_id}/landmarks", dependencies=admin)
+@router.post("/presets/{preset_id}/landmarks", response_model=out.LandmarkClickOut, dependencies=admin)
 async def click_landmark(preset_id: str, payload: schemas.ClickIn, db: Session = Depends(get_db)) -> dict:
     preset = _preset(db, preset_id)
     try:
@@ -732,7 +895,7 @@ async def click_landmark(preset_id: str, payload: schemas.ClickIn, db: Session =
     return {"landmark": landmark_out(landmark), "preset": preset_detail(preset)}
 
 
-@router.post("/presets/{preset_id}/landmarks/suggest", dependencies=admin)
+@router.post("/presets/{preset_id}/landmarks/suggest", response_model=out.SuggestOut, dependencies=admin)
 async def suggest(preset_id: str, db: Session = Depends(get_db)) -> dict:
     preset = _preset(db, preset_id)
     try:
@@ -743,18 +906,30 @@ async def suggest(preset_id: str, db: Session = Depends(get_db)) -> dict:
     return {"added": len(added), "preset": preset_detail(preset)}
 
 
-@router.patch("/landmarks/{landmark_id}", dependencies=admin)
+@router.patch("/landmarks/{landmark_id}", response_model=out.PresetDetailOut, dependencies=admin)
 async def patch_landmark(landmark_id: str, payload: schemas.LandmarkPatch, db: Session = Depends(get_db)) -> dict:
     landmark = db.get(Landmark, landmark_id)
     if not landmark:
         raise HTTPException(404, "Landmark not found")
-    for key, value in payload.model_dump(exclude_none=True).items():
-        setattr(landmark, key, value)
+    geometry = (payload.x, payload.y, payload.w, payload.h)
+    if any(v is not None for v in geometry):
+        box = tuple(v if v is not None else current for v, current in
+                    zip(geometry, (landmark.x, landmark.y, landmark.w, landmark.h), strict=True))
+        try:
+            update_landmark_box(db, landmark, box)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    for key in ("label", "enabled"):
+        value = getattr(payload, key)
+        if value is not None:
+            setattr(landmark, key, value)
     db.commit()
-    return preset_detail(landmark.preset)
+    preset = landmark.preset
+    db.refresh(preset)
+    return preset_detail(preset)
 
 
-@router.delete("/landmarks/{landmark_id}", dependencies=admin)
+@router.delete("/landmarks/{landmark_id}", response_model=out.PresetDetailOut, dependencies=admin)
 async def delete_landmark(landmark_id: str, db: Session = Depends(get_db)) -> dict:
     landmark = db.get(Landmark, landmark_id)
     if not landmark:
@@ -767,7 +942,7 @@ async def delete_landmark(landmark_id: str, db: Session = Depends(get_db)) -> di
 
 
 # -- activity --------------------------------------------------------------------------------------
-@router.get("/events", dependencies=admin)
+@router.get("/events", response_model=list[out.EventOut], dependencies=admin)
 async def events(camera_id: str | None = None, limit: int = 50, before: str | None = None,
                  db: Session = Depends(get_db)) -> list[dict]:
     """Newest first. `before` is the id of the last event already shown, to page further back."""

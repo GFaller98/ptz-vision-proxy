@@ -1,0 +1,5866 @@
+{
+  "components": {
+    "schemas": {
+      "AlignIn": {
+        "properties": {
+          "skip_goto": {
+            "default": false,
+            "title": "Skip Goto",
+            "type": "boolean"
+          }
+        },
+        "title": "AlignIn",
+        "type": "object"
+      },
+      "AlignmentBusyOut": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "state": {
+            "const": "busy",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "message"
+        ],
+        "title": "AlignmentBusyOut",
+        "type": "object"
+      },
+      "AlignmentMeasuredOut": {
+        "additionalProperties": false,
+        "properties": {
+          "capture_url": {
+            "title": "Capture Url",
+            "type": "string"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "distance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance"
+          },
+          "dx": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dx"
+          },
+          "dy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dy"
+          },
+          "landmarks": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MeasuredLandmarkOut"
+            },
+            "title": "Landmarks",
+            "type": "array"
+          },
+          "last_called": {
+            "title": "Last Called",
+            "type": "boolean"
+          },
+          "lighting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LightingOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "preset_id": {
+            "title": "Preset Id",
+            "type": "string"
+          },
+          "preset_name": {
+            "title": "Preset Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "reference_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Id"
+          },
+          "reference_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "day",
+                  "night_color",
+                  "night_ir"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference State"
+          },
+          "state": {
+            "const": "measured",
+            "title": "State",
+            "type": "string"
+          },
+          "tolerance_px": {
+            "title": "Tolerance Px",
+            "type": "number"
+          },
+          "too_far": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Too Far"
+          },
+          "within_tolerance": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Within Tolerance"
+          }
+        },
+        "required": [
+          "ok",
+          "reason",
+          "tolerance_px",
+          "preset_id",
+          "preset_name",
+          "dx",
+          "dy",
+          "distance",
+          "within_tolerance",
+          "too_far",
+          "confidence",
+          "reference",
+          "method",
+          "landmarks",
+          "lighting",
+          "reference_id",
+          "reference_state",
+          "state",
+          "capture_url",
+          "last_called"
+        ],
+        "title": "AlignmentMeasuredOut",
+        "type": "object"
+      },
+      "AlignmentNoMatchOut": {
+        "additionalProperties": false,
+        "properties": {
+          "capture_url": {
+            "title": "Capture Url",
+            "type": "string"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "distance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance"
+          },
+          "dx": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dx"
+          },
+          "dy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dy"
+          },
+          "landmarks": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MeasuredLandmarkOut"
+            },
+            "title": "Landmarks",
+            "type": "array"
+          },
+          "lighting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LightingOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "preset_id": {
+            "title": "Preset Id",
+            "type": "string"
+          },
+          "preset_name": {
+            "title": "Preset Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "reference_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Id"
+          },
+          "reference_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "day",
+                  "night_color",
+                  "night_ir"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference State"
+          },
+          "state": {
+            "const": "no_match",
+            "title": "State",
+            "type": "string"
+          },
+          "tolerance_px": {
+            "title": "Tolerance Px",
+            "type": "number"
+          },
+          "too_far": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Too Far"
+          },
+          "within_tolerance": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Within Tolerance"
+          }
+        },
+        "required": [
+          "ok",
+          "reason",
+          "tolerance_px",
+          "preset_id",
+          "preset_name",
+          "dx",
+          "dy",
+          "distance",
+          "within_tolerance",
+          "too_far",
+          "confidence",
+          "reference",
+          "method",
+          "landmarks",
+          "lighting",
+          "reference_id",
+          "reference_state",
+          "state",
+          "message",
+          "capture_url"
+        ],
+        "title": "AlignmentNoMatchOut",
+        "type": "object"
+      },
+      "AlignmentNotSetUpOut": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "state": {
+            "const": "not_set_up",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "message"
+        ],
+        "title": "AlignmentNotSetUpOut",
+        "type": "object"
+      },
+      "CalibrateIn": {
+        "properties": {
+          "preset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset Id"
+          }
+        },
+        "title": "CalibrateIn",
+        "type": "object"
+      },
+      "CalibrationOut": {
+        "additionalProperties": false,
+        "properties": {
+          "backlash_floor_px": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Backlash Floor Px",
+            "type": "array"
+          },
+          "backlash_px": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Backlash Px",
+            "type": "array"
+          },
+          "calibrated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calibrated At"
+          },
+          "directions": {
+            "title": "Directions",
+            "type": "string"
+          },
+          "expected_precision_px": {
+            "title": "Expected Precision Px",
+            "type": "number"
+          },
+          "min_command_px": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Min Command Px",
+            "type": "array"
+          },
+          "min_step_px": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Min Step Px",
+            "type": "array"
+          },
+          "motion_latency_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motion Latency S"
+          },
+          "mounting": {
+            "title": "Mounting",
+            "type": "string"
+          },
+          "overlay_cells": {
+            "title": "Overlay Cells",
+            "type": "integer"
+          },
+          "pan_px_per_unit": {
+            "title": "Pan Px Per Unit",
+            "type": "number"
+          },
+          "recommended_tolerance_px": {
+            "title": "Recommended Tolerance Px",
+            "type": "number"
+          },
+          "repeatability_px": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Repeatability Px",
+            "type": "array"
+          },
+          "tilt_px_per_unit": {
+            "title": "Tilt Px Per Unit",
+            "type": "number"
+          }
+        },
+        "required": [
+          "mounting",
+          "directions",
+          "pan_px_per_unit",
+          "tilt_px_per_unit",
+          "backlash_px",
+          "backlash_floor_px",
+          "min_step_px",
+          "repeatability_px",
+          "expected_precision_px",
+          "recommended_tolerance_px",
+          "overlay_cells",
+          "min_command_px",
+          "motion_latency_s",
+          "calibrated_at"
+        ],
+        "title": "CalibrationOut",
+        "type": "object"
+      },
+      "CameraCreate": {
+        "properties": {
+          "adapter_type": {
+            "default": "onvif",
+            "title": "Adapter Type",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "onvif_host": {
+            "default": "",
+            "maxLength": 255,
+            "title": "Onvif Host",
+            "type": "string"
+          },
+          "onvif_password": {
+            "default": "",
+            "maxLength": 255,
+            "title": "Onvif Password",
+            "type": "string"
+          },
+          "onvif_port": {
+            "anyOf": [
+              {
+                "maximum": 65535.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onvif Port"
+          },
+          "onvif_username": {
+            "default": "",
+            "maxLength": 255,
+            "title": "Onvif Username",
+            "type": "string"
+          },
+          "proxy_port": {
+            "maximum": 65535.0,
+            "minimum": 1024.0,
+            "title": "Proxy Port",
+            "type": "integer"
+          },
+          "settle_min_seconds": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settle Min Seconds"
+          },
+          "snapshot_url": {
+            "default": "",
+            "title": "Snapshot Url",
+            "type": "string"
+          },
+          "stream_url": {
+            "default": "",
+            "title": "Stream Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "proxy_port"
+        ],
+        "title": "CameraCreate",
+        "type": "object"
+      },
+      "CameraCreateOut": {
+        "additionalProperties": false,
+        "properties": {
+          "camera": {
+            "$ref": "#/components/schemas/CameraOut"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "camera",
+          "warnings"
+        ],
+        "title": "CameraCreateOut",
+        "type": "object"
+      },
+      "CameraOut": {
+        "additionalProperties": false,
+        "properties": {
+          "adapter_type": {
+            "title": "Adapter Type",
+            "type": "string"
+          },
+          "calibration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalibrationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "capabilities": {
+            "additionalProperties": true,
+            "title": "Capabilities",
+            "type": "object"
+          },
+          "driver": {
+            "title": "Driver",
+            "type": "string"
+          },
+          "driver_label": {
+            "title": "Driver Label",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "onvif_host": {
+            "title": "Onvif Host",
+            "type": "string"
+          },
+          "onvif_port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onvif Port"
+          },
+          "onvif_username": {
+            "title": "Onvif Username",
+            "type": "string"
+          },
+          "presets": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PresetOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Presets"
+          },
+          "presets_mode": {
+            "enum": [
+              "native",
+              "virtual"
+            ],
+            "title": "Presets Mode",
+            "type": "string"
+          },
+          "presets_ready": {
+            "title": "Presets Ready",
+            "type": "integer"
+          },
+          "presets_total": {
+            "title": "Presets Total",
+            "type": "integer"
+          },
+          "proxy_port": {
+            "title": "Proxy Port",
+            "type": "integer"
+          },
+          "proxy_running": {
+            "title": "Proxy Running",
+            "type": "boolean"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/CameraSettingsOut"
+          },
+          "snapshot_url": {
+            "title": "Snapshot Url",
+            "type": "string"
+          },
+          "stream_url": {
+            "title": "Stream Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "enabled",
+          "adapter_type",
+          "driver",
+          "driver_label",
+          "presets_mode",
+          "onvif_host",
+          "onvif_port",
+          "onvif_username",
+          "stream_url",
+          "snapshot_url",
+          "proxy_port",
+          "proxy_running",
+          "capabilities",
+          "calibration",
+          "settings",
+          "job",
+          "presets_total",
+          "presets_ready",
+          "presets"
+        ],
+        "title": "CameraOut",
+        "type": "object"
+      },
+      "CameraSettingsOut": {
+        "additionalProperties": false,
+        "properties": {
+          "max_iterations": {
+            "title": "Max Iterations",
+            "type": "integer"
+          },
+          "max_offset_fraction": {
+            "title": "Max Offset Fraction",
+            "type": "number"
+          },
+          "nudge_enabled": {
+            "title": "Nudge Enabled",
+            "type": "boolean"
+          },
+          "nudge_px": {
+            "title": "Nudge Px",
+            "type": "integer"
+          },
+          "settle_min_seconds": {
+            "title": "Settle Min Seconds",
+            "type": "number"
+          },
+          "settle_timeout_seconds": {
+            "title": "Settle Timeout Seconds",
+            "type": "number"
+          },
+          "step_gain": {
+            "title": "Step Gain",
+            "type": "number"
+          },
+          "tap_window_ms": {
+            "title": "Tap Window Ms",
+            "type": "integer"
+          },
+          "tolerance_px": {
+            "title": "Tolerance Px",
+            "type": "number"
+          }
+        },
+        "required": [
+          "tolerance_px",
+          "max_iterations",
+          "max_offset_fraction",
+          "step_gain",
+          "settle_min_seconds",
+          "settle_timeout_seconds",
+          "nudge_enabled",
+          "nudge_px",
+          "tap_window_ms"
+        ],
+        "title": "CameraSettingsOut",
+        "type": "object"
+      },
+      "CameraTestIn": {
+        "properties": {
+          "adapter_type": {
+            "default": "onvif",
+            "title": "Adapter Type",
+            "type": "string"
+          },
+          "onvif_host": {
+            "default": "",
+            "maxLength": 255,
+            "title": "Onvif Host",
+            "type": "string"
+          },
+          "onvif_password": {
+            "default": "",
+            "maxLength": 255,
+            "title": "Onvif Password",
+            "type": "string"
+          },
+          "onvif_port": {
+            "anyOf": [
+              {
+                "maximum": 65535.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onvif Port"
+          },
+          "onvif_username": {
+            "default": "",
+            "maxLength": 255,
+            "title": "Onvif Username",
+            "type": "string"
+          },
+          "preview": {
+            "default": false,
+            "title": "Preview",
+            "type": "boolean"
+          },
+          "snapshot_url": {
+            "default": "",
+            "title": "Snapshot Url",
+            "type": "string"
+          },
+          "stream_url": {
+            "default": "",
+            "title": "Stream Url",
+            "type": "string"
+          }
+        },
+        "title": "CameraTestIn",
+        "type": "object"
+      },
+      "CameraUpdate": {
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "max_iterations": {
+            "anyOf": [
+              {
+                "maximum": 20.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Iterations"
+          },
+          "max_offset_fraction": {
+            "anyOf": [
+              {
+                "maximum": 0.4,
+                "minimum": 0.02,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Offset Fraction"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "nudge_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nudge Enabled"
+          },
+          "nudge_px": {
+            "anyOf": [
+              {
+                "maximum": 400.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nudge Px"
+          },
+          "onvif_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onvif Host"
+          },
+          "onvif_password": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onvif Password"
+          },
+          "onvif_port": {
+            "anyOf": [
+              {
+                "maximum": 65535.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onvif Port"
+          },
+          "onvif_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onvif Username"
+          },
+          "proxy_port": {
+            "anyOf": [
+              {
+                "maximum": 65535.0,
+                "minimum": 1024.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proxy Port"
+          },
+          "settle_min_seconds": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settle Min Seconds"
+          },
+          "settle_timeout_seconds": {
+            "anyOf": [
+              {
+                "maximum": 60.0,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settle Timeout Seconds"
+          },
+          "snapshot_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Url"
+          },
+          "step_gain": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.2,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Gain"
+          },
+          "stream_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stream Url"
+          },
+          "tap_window_ms": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 80.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tap Window Ms"
+          },
+          "tolerance_px": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tolerance Px"
+          }
+        },
+        "title": "CameraUpdate",
+        "type": "object"
+      },
+      "CameraUpdateOut": {
+        "additionalProperties": false,
+        "properties": {
+          "camera": {
+            "$ref": "#/components/schemas/CameraOut"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "camera",
+          "warnings"
+        ],
+        "title": "CameraUpdateOut",
+        "type": "object"
+      },
+      "CancelOut": {
+        "additionalProperties": false,
+        "properties": {
+          "cancelled": {
+            "title": "Cancelled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cancelled"
+        ],
+        "title": "CancelOut",
+        "type": "object"
+      },
+      "CaptureOut": {
+        "additionalProperties": false,
+        "properties": {
+          "capture_id": {
+            "title": "Capture Id",
+            "type": "string"
+          },
+          "capture_url": {
+            "title": "Capture Url",
+            "type": "string"
+          },
+          "estimate": {
+            "$ref": "#/components/schemas/EstimateOut"
+          },
+          "first": {
+            "title": "First",
+            "type": "boolean"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "lighting": {
+            "$ref": "#/components/schemas/LightingOut"
+          },
+          "slot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaptureSlotOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "capture_id",
+          "capture_url",
+          "lighting",
+          "width",
+          "height",
+          "estimate",
+          "first",
+          "slot"
+        ],
+        "title": "CaptureOut",
+        "type": "object"
+      },
+      "CaptureSlotOut": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "day",
+              "night_color",
+              "night_ir"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "suggested": {
+            "title": "Suggested",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "active",
+          "suggested"
+        ],
+        "title": "CaptureSlotOut",
+        "type": "object"
+      },
+      "CatalogFingerprintFieldOut": {
+        "additionalProperties": false,
+        "properties": {
+          "flags": {
+            "anyOf": [
+              {
+                "const": "i",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flags"
+          },
+          "regex": {
+            "title": "Regex",
+            "type": "string"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "regex",
+          "flags",
+          "verified"
+        ],
+        "title": "CatalogFingerprintFieldOut",
+        "type": "object"
+      },
+      "CatalogFingerprintOut": {
+        "additionalProperties": false,
+        "properties": {
+          "firmware": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogFingerprintFieldOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hardware_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogFingerprintFieldOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "manufacturer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogFingerprintFieldOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogFingerprintFieldOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "manufacturer",
+          "model",
+          "hardware_id",
+          "firmware"
+        ],
+        "title": "CatalogFingerprintOut",
+        "type": "object"
+      },
+      "CatalogHintsOut": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "setup": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Setup",
+            "type": "array"
+          },
+          "stream": {
+            "title": "Stream",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "stream",
+          "setup"
+        ],
+        "title": "CatalogHintsOut",
+        "type": "object"
+      },
+      "CatalogModelOut": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_aliases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Brand Aliases",
+            "type": "array"
+          },
+          "distinguish": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distinguish"
+          },
+          "docs": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Docs"
+          },
+          "driver": {
+            "title": "Driver",
+            "type": "string"
+          },
+          "hints": {
+            "$ref": "#/components/schemas/CatalogHintsOut"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "model_aliases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Model Aliases",
+            "type": "array"
+          },
+          "onvif": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogOnvifOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "picture": {
+            "$ref": "#/components/schemas/CatalogPictureOut"
+          },
+          "rtsp": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogRtspOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "tested",
+              "unverified",
+              "fallback"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "vendor": {
+            "title": "Vendor",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "driver",
+          "vendor",
+          "brand_aliases",
+          "model",
+          "model_aliases",
+          "status",
+          "distinguish",
+          "onvif",
+          "rtsp",
+          "picture",
+          "hints",
+          "docs"
+        ],
+        "title": "CatalogModelOut",
+        "type": "object"
+      },
+      "CatalogOnvifOut": {
+        "additionalProperties": false,
+        "properties": {
+          "auth": {
+            "enum": [
+              "ws_security",
+              "digest",
+              "ignored"
+            ],
+            "title": "Auth",
+            "type": "string"
+          },
+          "close_connection": {
+            "title": "Close Connection",
+            "type": "boolean"
+          },
+          "device_service_path": {
+            "title": "Device Service Path",
+            "type": "string"
+          },
+          "fingerprint": {
+            "$ref": "#/components/schemas/CatalogFingerprintOut"
+          },
+          "lenses": {
+            "enum": [
+              "single",
+              "stacked",
+              "stacked_or_single"
+            ],
+            "title": "Lenses",
+            "type": "string"
+          },
+          "ports": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Ports",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ports",
+          "device_service_path",
+          "auth",
+          "close_connection",
+          "fingerprint",
+          "lenses"
+        ],
+        "title": "CatalogOnvifOut",
+        "type": "object"
+      },
+      "CatalogOut": {
+        "additionalProperties": false,
+        "properties": {
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogModelOut"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "models"
+        ],
+        "title": "CatalogOut",
+        "type": "object"
+      },
+      "CatalogPictureOut": {
+        "additionalProperties": false,
+        "properties": {
+          "prefer": {
+            "enum": [
+              "rtsp",
+              "go2rtc_frame"
+            ],
+            "title": "Prefer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prefer"
+        ],
+        "title": "CatalogPictureOut",
+        "type": "object"
+      },
+      "CatalogRtspOut": {
+        "additionalProperties": false,
+        "properties": {
+          "direct_read": {
+            "title": "Direct Read",
+            "type": "boolean"
+          },
+          "port": {
+            "title": "Port",
+            "type": "integer"
+          },
+          "streams": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogStreamOut"
+            },
+            "title": "Streams",
+            "type": "array"
+          }
+        },
+        "required": [
+          "port",
+          "direct_read",
+          "streams"
+        ],
+        "title": "CatalogRtspOut",
+        "type": "object"
+      },
+      "CatalogStreamOut": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "enum": [
+              "main",
+              "sub"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "recommended": {
+            "title": "Recommended",
+            "type": "boolean"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "resolution",
+          "recommended",
+          "note"
+        ],
+        "title": "CatalogStreamOut",
+        "type": "object"
+      },
+      "CheckOut": {
+        "additionalProperties": false,
+        "properties": {
+          "capture_url": {
+            "title": "Capture Url",
+            "type": "string"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "distance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance"
+          },
+          "dx": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dx"
+          },
+          "dy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dy"
+          },
+          "landmarks": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MeasuredLandmarkOut"
+            },
+            "title": "Landmarks",
+            "type": "array"
+          },
+          "lighting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LightingOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "preset_id": {
+            "title": "Preset Id",
+            "type": "string"
+          },
+          "preset_name": {
+            "title": "Preset Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "reference_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Id"
+          },
+          "reference_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "day",
+                  "night_color",
+                  "night_ir"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference State"
+          },
+          "tolerance_px": {
+            "title": "Tolerance Px",
+            "type": "number"
+          },
+          "too_far": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Too Far"
+          },
+          "within_tolerance": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Within Tolerance"
+          }
+        },
+        "required": [
+          "ok",
+          "reason",
+          "tolerance_px",
+          "preset_id",
+          "preset_name",
+          "dx",
+          "dy",
+          "distance",
+          "within_tolerance",
+          "too_far",
+          "confidence",
+          "reference",
+          "method",
+          "landmarks",
+          "lighting",
+          "reference_id",
+          "reference_state",
+          "capture_url"
+        ],
+        "title": "CheckOut",
+        "type": "object"
+      },
+      "ClickIn": {
+        "properties": {
+          "x": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "title": "ClickIn",
+        "type": "object"
+      },
+      "DetectCandidateOut": {
+        "additionalProperties": false,
+        "properties": {
+          "catalog_id": {
+            "title": "Catalog Id",
+            "type": "string"
+          },
+          "confidence": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Confidence",
+            "type": "string"
+          },
+          "distinguish": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distinguish"
+          },
+          "driver": {
+            "title": "Driver",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "prefill": {
+            "$ref": "#/components/schemas/DetectPrefillOut"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "catalog_id",
+          "driver",
+          "label",
+          "confidence",
+          "score",
+          "reasons",
+          "distinguish",
+          "prefill"
+        ],
+        "title": "DetectCandidateOut",
+        "type": "object"
+      },
+      "DetectDeviceOut": {
+        "additionalProperties": false,
+        "properties": {
+          "firmware": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firmware"
+          },
+          "hardware_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hardware Id"
+          },
+          "manufacturer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manufacturer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          }
+        },
+        "required": [
+          "manufacturer",
+          "model",
+          "firmware",
+          "hardware_id"
+        ],
+        "title": "DetectDeviceOut",
+        "type": "object"
+      },
+      "DetectIn": {
+        "description": "Find out which camera answers at an address. Credentials only travel in this body.",
+        "properties": {
+          "host": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Host",
+            "type": "string"
+          },
+          "password": {
+            "default": "",
+            "maxLength": 255,
+            "title": "Password",
+            "type": "string"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "maximum": 65535.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Port"
+          },
+          "username": {
+            "default": "",
+            "maxLength": 255,
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host"
+        ],
+        "title": "DetectIn",
+        "type": "object"
+      },
+      "DetectOut": {
+        "additionalProperties": false,
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/DetectCandidateOut"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DetectDeviceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "elapsed_ms": {
+            "title": "Elapsed Ms",
+            "type": "integer"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "probes": {
+            "items": {
+              "$ref": "#/components/schemas/DetectProbeOut"
+            },
+            "title": "Probes",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "host",
+          "elapsed_ms",
+          "probes",
+          "device",
+          "candidates",
+          "warnings"
+        ],
+        "title": "DetectOut",
+        "type": "object"
+      },
+      "DetectPrefillOut": {
+        "additionalProperties": false,
+        "properties": {
+          "adapter_type": {
+            "title": "Adapter Type",
+            "type": "string"
+          },
+          "onvif_host": {
+            "title": "Onvif Host",
+            "type": "string"
+          },
+          "onvif_port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onvif Port"
+          },
+          "settle_min_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settle Min Seconds"
+          },
+          "stream": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DetectStreamOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "streams": {
+            "items": {
+              "$ref": "#/components/schemas/DetectStreamOptionOut"
+            },
+            "title": "Streams",
+            "type": "array"
+          }
+        },
+        "required": [
+          "adapter_type",
+          "onvif_host",
+          "onvif_port",
+          "stream",
+          "streams",
+          "settle_min_seconds"
+        ],
+        "title": "DetectPrefillOut",
+        "type": "object"
+      },
+      "DetectProbeOut": {
+        "additionalProperties": false,
+        "properties": {
+          "auth": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ignored",
+                  "ws_security",
+                  "digest"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auth"
+          },
+          "ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ms"
+          },
+          "port": {
+            "title": "Port",
+            "type": "integer"
+          },
+          "result": {
+            "enum": [
+              "onvif",
+              "auth_required",
+              "open",
+              "closed",
+              "timeout",
+              "not_onvif"
+            ],
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "port",
+          "result",
+          "auth",
+          "ms"
+        ],
+        "title": "DetectProbeOut",
+        "type": "object"
+      },
+      "DetectStreamOptionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url"
+        ],
+        "title": "DetectStreamOptionOut",
+        "type": "object"
+      },
+      "DetectStreamOut": {
+        "additionalProperties": false,
+        "properties": {
+          "needs_credentials": {
+            "title": "Needs Credentials",
+            "type": "boolean"
+          },
+          "source": {
+            "enum": [
+              "camera",
+              "catalog"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "needs_credentials",
+          "source"
+        ],
+        "title": "DetectStreamOut",
+        "type": "object"
+      },
+      "DiscoverOut": {
+        "additionalProperties": false,
+        "properties": {
+          "camera": {
+            "$ref": "#/components/schemas/CameraOut"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "camera",
+          "warnings"
+        ],
+        "title": "DiscoverOut",
+        "type": "object"
+      },
+      "DriverCapabilitiesOut": {
+        "additionalProperties": false,
+        "properties": {
+          "min_backlash": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Min Backlash",
+            "type": "array"
+          },
+          "min_offset_fraction": {
+            "title": "Min Offset Fraction",
+            "type": "number"
+          },
+          "motion_latency": {
+            "title": "Motion Latency",
+            "type": "number"
+          },
+          "move_quantum": {
+            "title": "Move Quantum",
+            "type": "number"
+          },
+          "nudge_fallback": {
+            "title": "Nudge Fallback",
+            "type": "number"
+          },
+          "presets": {
+            "enum": [
+              "native",
+              "virtual"
+            ],
+            "title": "Presets",
+            "type": "string"
+          },
+          "relative_move_native": {
+            "title": "Relative Move Native",
+            "type": "boolean"
+          },
+          "settle_min_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settle Min Seconds"
+          },
+          "status_reliable": {
+            "title": "Status Reliable",
+            "type": "boolean"
+          },
+          "stop_supported": {
+            "title": "Stop Supported",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "relative_move_native",
+          "presets",
+          "status_reliable",
+          "stop_supported",
+          "motion_latency",
+          "nudge_fallback",
+          "move_quantum",
+          "min_offset_fraction",
+          "min_backlash",
+          "settle_min_seconds"
+        ],
+        "title": "DriverCapabilitiesOut",
+        "type": "object"
+      },
+      "DriverOut": {
+        "additionalProperties": false,
+        "properties": {
+          "capabilities": {
+            "$ref": "#/components/schemas/DriverCapabilitiesOut"
+          },
+          "default_onvif_port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Onvif Port"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "needs_connection": {
+            "title": "Needs Connection",
+            "type": "boolean"
+          },
+          "simulated": {
+            "title": "Simulated",
+            "type": "boolean"
+          },
+          "vendor": {
+            "title": "Vendor",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "vendor",
+          "model",
+          "label",
+          "default_onvif_port",
+          "needs_connection",
+          "simulated",
+          "capabilities"
+        ],
+        "title": "DriverOut",
+        "type": "object"
+      },
+      "EstimateOut": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence": {
+            "title": "Confidence",
+            "type": "number"
+          },
+          "dx": {
+            "title": "Dx",
+            "type": "number"
+          },
+          "dy": {
+            "title": "Dy",
+            "type": "number"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "reference_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Id"
+          }
+        },
+        "required": [
+          "ok",
+          "dx",
+          "dy",
+          "confidence",
+          "method",
+          "reason",
+          "reference_id"
+        ],
+        "title": "EstimateOut",
+        "type": "object"
+      },
+      "EventOut": {
+        "additionalProperties": false,
+        "properties": {
+          "camera_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Id"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "details": {
+            "additionalProperties": true,
+            "title": "Details",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "info",
+              "success",
+              "warning",
+              "error"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "preset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset Id"
+          }
+        },
+        "required": [
+          "id",
+          "camera_id",
+          "preset_id",
+          "kind",
+          "level",
+          "message",
+          "details",
+          "created_at"
+        ],
+        "title": "EventOut",
+        "type": "object"
+      },
+      "FrameSizeOut": {
+        "additionalProperties": false,
+        "properties": {
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "width",
+          "height"
+        ],
+        "title": "FrameSizeOut",
+        "type": "object"
+      },
+      "FrigateConfigOut": {
+        "additionalProperties": false,
+        "properties": {
+          "yaml": {
+            "title": "Yaml",
+            "type": "string"
+          }
+        },
+        "required": [
+          "yaml"
+        ],
+        "title": "FrigateConfigOut",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HealthOut": {
+        "additionalProperties": false,
+        "properties": {
+          "app_version": {
+            "title": "App Version",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "version",
+          "app_version"
+        ],
+        "title": "HealthOut",
+        "type": "object"
+      },
+      "JobLogEntry": {
+        "additionalProperties": true,
+        "properties": {
+          "level": {
+            "default": "info",
+            "title": "Level",
+            "type": "string"
+          },
+          "t": {
+            "title": "T",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "t",
+          "text",
+          "level"
+        ],
+        "title": "JobLogEntry",
+        "type": "object"
+      },
+      "JobOut": {
+        "additionalProperties": false,
+        "properties": {
+          "camera_id": {
+            "title": "Camera Id",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "align",
+              "calibrate"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "log": {
+            "items": {
+              "$ref": "#/components/schemas/JobLogEntry"
+            },
+            "title": "Log",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "preset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset Id"
+          },
+          "progress": {
+            "title": "Progress",
+            "type": "number"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "done",
+              "failed",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "camera_id",
+          "kind",
+          "preset_id",
+          "state",
+          "progress",
+          "message",
+          "log",
+          "result",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "JobOut",
+        "type": "object"
+      },
+      "LandmarkClickOut": {
+        "additionalProperties": false,
+        "properties": {
+          "landmark": {
+            "$ref": "#/components/schemas/LandmarkOut"
+          },
+          "preset": {
+            "$ref": "#/components/schemas/PresetDetailOut"
+          }
+        },
+        "required": [
+          "landmark",
+          "preset"
+        ],
+        "title": "LandmarkClickOut",
+        "type": "object"
+      },
+      "LandmarkOut": {
+        "additionalProperties": false,
+        "properties": {
+          "badge": {
+            "enum": [
+              "green",
+              "yellow",
+              "red"
+            ],
+            "title": "Badge",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "h": {
+            "title": "H",
+            "type": "number"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "per_reference": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Per Reference",
+            "type": "object"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "w": {
+            "title": "W",
+            "type": "number"
+          },
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "x",
+          "y",
+          "w",
+          "h",
+          "badge",
+          "reason",
+          "enabled",
+          "source",
+          "per_reference"
+        ],
+        "title": "LandmarkOut",
+        "type": "object"
+      },
+      "LandmarkPatch": {
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "h": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "H"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "w": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "W"
+          },
+          "x": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "X"
+          },
+          "y": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Y"
+          }
+        },
+        "title": "LandmarkPatch",
+        "type": "object"
+      },
+      "LightingOut": {
+        "additionalProperties": true,
+        "properties": {
+          "borderline": {
+            "default": false,
+            "title": "Borderline",
+            "type": "boolean"
+          },
+          "brightness": {
+            "title": "Brightness",
+            "type": "number"
+          },
+          "infrared": {
+            "title": "Infrared",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "saturation": {
+            "title": "Saturation",
+            "type": "number"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "day",
+                  "night_color",
+                  "night_ir"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          }
+        },
+        "required": [
+          "brightness",
+          "saturation",
+          "infrared",
+          "label",
+          "state",
+          "borderline"
+        ],
+        "title": "LightingOut",
+        "type": "object"
+      },
+      "LightingSlotOut": {
+        "additionalProperties": false,
+        "properties": {
+          "active_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Active Ids",
+            "type": "array"
+          },
+          "has_master": {
+            "title": "Has Master",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "landmarks_ok": {
+            "title": "Landmarks Ok",
+            "type": "integer"
+          },
+          "landmarks_total": {
+            "title": "Landmarks Total",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "day",
+              "night_color",
+              "night_ir"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "stats": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SlotStatsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suggested_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Suggested Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "state",
+          "label",
+          "active_ids",
+          "suggested_ids",
+          "has_master",
+          "landmarks_ok",
+          "landmarks_total",
+          "stats"
+        ],
+        "title": "LightingSlotOut",
+        "type": "object"
+      },
+      "LoginIn": {
+        "properties": {
+          "password": {
+            "maxLength": 255,
+            "title": "Password",
+            "type": "string"
+          },
+          "username": {
+            "maxLength": 255,
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "LoginIn",
+        "type": "object"
+      },
+      "MeasuredLandmarkOut": {
+        "additionalProperties": false,
+        "properties": {
+          "found": {
+            "title": "Found",
+            "type": "boolean"
+          },
+          "h": {
+            "title": "H",
+            "type": "number"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "w": {
+            "title": "W",
+            "type": "number"
+          },
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "x",
+          "y",
+          "w",
+          "h",
+          "found"
+        ],
+        "title": "MeasuredLandmarkOut",
+        "type": "object"
+      },
+      "NudgeIn": {
+        "properties": {
+          "direction": {
+            "enum": [
+              "left",
+              "right",
+              "up",
+              "down"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "px": {
+            "default": 40,
+            "maximum": 400.0,
+            "minimum": 2.0,
+            "title": "Px",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "direction"
+        ],
+        "title": "NudgeIn",
+        "type": "object"
+      },
+      "NudgeOut": {
+        "additionalProperties": false,
+        "properties": {
+          "calibrated": {
+            "title": "Calibrated",
+            "type": "boolean"
+          },
+          "pan": {
+            "title": "Pan",
+            "type": "number"
+          },
+          "tilt": {
+            "title": "Tilt",
+            "type": "number"
+          }
+        },
+        "required": [
+          "pan",
+          "tilt",
+          "calibrated"
+        ],
+        "title": "NudgeOut",
+        "type": "object"
+      },
+      "OkOut": {
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "OkOut",
+        "type": "object"
+      },
+      "PresetCameraOut": {
+        "additionalProperties": false,
+        "properties": {
+          "calibrated": {
+            "title": "Calibrated",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "tolerance_px": {
+            "title": "Tolerance Px",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "calibrated",
+          "tolerance_px"
+        ],
+        "title": "PresetCameraOut",
+        "type": "object"
+      },
+      "PresetDetailOut": {
+        "additionalProperties": false,
+        "properties": {
+          "alignment_enabled": {
+            "title": "Alignment Enabled",
+            "type": "boolean"
+          },
+          "camera": {
+            "$ref": "#/components/schemas/PresetCameraOut"
+          },
+          "camera_id": {
+            "title": "Camera Id",
+            "type": "string"
+          },
+          "frame": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FrameSizeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "ignore_cells": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Ignore Cells",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "native",
+              "virtual"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "landmark_list": {
+            "items": {
+              "$ref": "#/components/schemas/LandmarkOut"
+            },
+            "title": "Landmark List",
+            "type": "array"
+          },
+          "landmarks": {
+            "title": "Landmarks",
+            "type": "integer"
+          },
+          "last_result": {
+            "additionalProperties": true,
+            "title": "Last Result",
+            "type": "object"
+          },
+          "last_run_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run At"
+          },
+          "last_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Status"
+          },
+          "lighting_labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lighting Labels",
+            "type": "array"
+          },
+          "lighting_slots": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LightingSlotOut"
+            },
+            "title": "Lighting Slots",
+            "type": "array"
+          },
+          "lighting_states": {
+            "default": [],
+            "items": {
+              "enum": [
+                "day",
+                "night_color",
+                "night_ir"
+              ],
+              "type": "string"
+            },
+            "title": "Lighting States",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "overlay_cells": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Overlay Cells",
+            "type": "array"
+          },
+          "reference_list": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceOut"
+            },
+            "title": "Reference List",
+            "type": "array"
+          },
+          "references": {
+            "title": "References",
+            "type": "integer"
+          },
+          "setup": {
+            "enum": [
+              "needs_reference",
+              "needs_landmarks",
+              "ready"
+            ],
+            "title": "Setup",
+            "type": "string"
+          },
+          "suggested_references": {
+            "title": "Suggested References",
+            "type": "integer"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "camera_id",
+          "token",
+          "name",
+          "kind",
+          "alignment_enabled",
+          "setup",
+          "references",
+          "suggested_references",
+          "landmarks",
+          "lighting_labels",
+          "last_status",
+          "last_result",
+          "last_run_at",
+          "lighting_states",
+          "ignore_cells",
+          "overlay_cells",
+          "frame",
+          "reference_list",
+          "landmark_list",
+          "camera",
+          "lighting_slots"
+        ],
+        "title": "PresetDetailOut",
+        "type": "object"
+      },
+      "PresetOut": {
+        "additionalProperties": false,
+        "properties": {
+          "alignment_enabled": {
+            "title": "Alignment Enabled",
+            "type": "boolean"
+          },
+          "camera_id": {
+            "title": "Camera Id",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "native",
+              "virtual"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "landmarks": {
+            "title": "Landmarks",
+            "type": "integer"
+          },
+          "last_result": {
+            "additionalProperties": true,
+            "title": "Last Result",
+            "type": "object"
+          },
+          "last_run_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run At"
+          },
+          "last_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Status"
+          },
+          "lighting_labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lighting Labels",
+            "type": "array"
+          },
+          "lighting_states": {
+            "default": [],
+            "items": {
+              "enum": [
+                "day",
+                "night_color",
+                "night_ir"
+              ],
+              "type": "string"
+            },
+            "title": "Lighting States",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "references": {
+            "title": "References",
+            "type": "integer"
+          },
+          "setup": {
+            "enum": [
+              "needs_reference",
+              "needs_landmarks",
+              "ready"
+            ],
+            "title": "Setup",
+            "type": "string"
+          },
+          "suggested_references": {
+            "title": "Suggested References",
+            "type": "integer"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "camera_id",
+          "token",
+          "name",
+          "kind",
+          "alignment_enabled",
+          "setup",
+          "references",
+          "suggested_references",
+          "landmarks",
+          "lighting_labels",
+          "last_status",
+          "last_result",
+          "last_run_at",
+          "lighting_states"
+        ],
+        "title": "PresetOut",
+        "type": "object"
+      },
+      "PresetPatch": {
+        "properties": {
+          "alignment_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alignment Enabled"
+          },
+          "ignore_cells": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ignore Cells"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "PresetPatch",
+        "type": "object"
+      },
+      "ReferenceOut": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "image_url": {
+            "title": "Image Url",
+            "type": "string"
+          },
+          "is_master": {
+            "title": "Is Master",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "lighting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LightingOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "offset": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Offset",
+            "type": "array"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "day",
+                  "night_color",
+                  "night_ir"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "state_source": {
+            "default": "detected",
+            "enum": [
+              "detected",
+              "manual"
+            ],
+            "title": "State Source",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "suggested"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "use_count": {
+            "title": "Use Count",
+            "type": "integer"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "lighting",
+          "status",
+          "is_master",
+          "offset",
+          "width",
+          "height",
+          "use_count",
+          "last_used_at",
+          "created_at",
+          "image_url",
+          "state",
+          "state_source"
+        ],
+        "title": "ReferenceOut",
+        "type": "object"
+      },
+      "ReferencePatch": {
+        "properties": {
+          "is_master": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Master"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "day",
+                  "night_color",
+                  "night_ir"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "const": "active",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "title": "ReferencePatch",
+        "type": "object"
+      },
+      "ReferenceSave": {
+        "properties": {
+          "capture_id": {
+            "title": "Capture Id",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "offset_x": {
+            "default": 0.0,
+            "title": "Offset X",
+            "type": "number"
+          },
+          "offset_y": {
+            "default": 0.0,
+            "title": "Offset Y",
+            "type": "number"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "day",
+                  "night_color",
+                  "night_ir"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          }
+        },
+        "required": [
+          "capture_id"
+        ],
+        "title": "ReferenceSave",
+        "type": "object"
+      },
+      "SessionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "signed_in": {
+            "title": "Signed In",
+            "type": "boolean"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "signed_in",
+          "username"
+        ],
+        "title": "SessionOut",
+        "type": "object"
+      },
+      "SettingsOut": {
+        "additionalProperties": false,
+        "properties": {
+          "simulation_enabled": {
+            "title": "Simulation Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "simulation_enabled"
+        ],
+        "title": "SettingsOut",
+        "type": "object"
+      },
+      "SimulateOut": {
+        "additionalProperties": false,
+        "properties": {
+          "inverted": {
+            "title": "Inverted",
+            "type": "boolean"
+          },
+          "lighting": {
+            "enum": [
+              "day",
+              "night_color",
+              "night_ir"
+            ],
+            "title": "Lighting",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lighting",
+          "inverted"
+        ],
+        "title": "SimulateOut",
+        "type": "object"
+      },
+      "SimulationIn": {
+        "properties": {
+          "inverted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inverted"
+          },
+          "lighting": {
+            "anyOf": [
+              {
+                "enum": [
+                  "day",
+                  "night_color",
+                  "night_ir"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lighting"
+          }
+        },
+        "title": "SimulationIn",
+        "type": "object"
+      },
+      "SlotStatsOut": {
+        "additionalProperties": false,
+        "properties": {
+          "aligned_rate": {
+            "title": "Aligned Rate",
+            "type": "number"
+          },
+          "borrowed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SlotStatsPart"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "median_confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Confidence"
+          },
+          "median_error_px": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Error Px"
+          },
+          "own": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SlotStatsPart"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "own_sample_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Own Sample Rate"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runs",
+          "aligned_rate",
+          "median_confidence",
+          "median_error_px",
+          "own_sample_rate",
+          "own",
+          "borrowed"
+        ],
+        "title": "SlotStatsOut",
+        "type": "object"
+      },
+      "SlotStatsPart": {
+        "additionalProperties": false,
+        "properties": {
+          "aligned_rate": {
+            "title": "Aligned Rate",
+            "type": "number"
+          },
+          "median_confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Confidence"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runs",
+          "aligned_rate",
+          "median_confidence"
+        ],
+        "title": "SlotStatsPart",
+        "type": "object"
+      },
+      "SuggestOut": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "preset": {
+            "$ref": "#/components/schemas/PresetDetailOut"
+          }
+        },
+        "required": [
+          "added",
+          "preset"
+        ],
+        "title": "SuggestOut",
+        "type": "object"
+      },
+      "TestConnectionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "image": {
+            "$ref": "#/components/schemas/TestImageOut"
+          },
+          "onvif": {
+            "$ref": "#/components/schemas/TestOnvifOut"
+          }
+        },
+        "required": [
+          "onvif",
+          "image"
+        ],
+        "title": "TestConnectionOut",
+        "type": "object"
+      },
+      "TestImageOut": {
+        "additionalProperties": false,
+        "properties": {
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "preview": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "ok",
+          "message",
+          "width",
+          "height",
+          "preview"
+        ],
+        "title": "TestImageOut",
+        "type": "object"
+      },
+      "TestOnvifOut": {
+        "additionalProperties": false,
+        "properties": {
+          "capabilities": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capabilities"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "presets": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Presets"
+          }
+        },
+        "required": [
+          "ok",
+          "message",
+          "presets",
+          "capabilities"
+        ],
+        "title": "TestOnvifOut",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "VirtualPresetIn": {
+        "properties": {
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "VirtualPresetIn",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "PTZ Vision Proxy",
+    "version": "2.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/auth/login": {
+      "post": {
+        "operationId": "login_api_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Wrong username or password"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Too many attempts"
+          }
+        },
+        "summary": "Login"
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "operationId": "logout_api_auth_logout_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Logout"
+      }
+    },
+    "/api/auth/session": {
+      "get": {
+        "description": "Never 401: the front-end asks this to decide whether to show the login page.",
+        "operationId": "session_api_auth_session_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Session"
+      }
+    },
+    "/api/cameras": {
+      "get": {
+        "operationId": "list_cameras_api_cameras_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CameraOut"
+                  },
+                  "title": "Response List Cameras Api Cameras Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Cameras"
+      },
+      "post": {
+        "operationId": "create_camera_api_cameras_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CameraCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraCreateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Camera"
+      }
+    },
+    "/api/cameras/detect": {
+      "post": {
+        "description": "Probe one address for an ONVIF camera and rank the catalog models that fit. Credentials stay in the body.",
+        "operationId": "detect_api_cameras_detect_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DetectIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Detect"
+      }
+    },
+    "/api/cameras/test": {
+      "post": {
+        "operationId": "test_connection_api_cameras_test_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CameraTestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestConnectionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Connection"
+      }
+    },
+    "/api/cameras/{camera_id}": {
+      "delete": {
+        "operationId": "delete_camera_api_cameras__camera_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "title": "Camera Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Camera"
+      },
+      "get": {
+        "operationId": "get_camera_api_cameras__camera_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "title": "Camera Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Camera"
+      },
+      "patch": {
+        "operationId": "update_camera_api_cameras__camera_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "title": "Camera Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CameraUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraUpdateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Camera"
+      }
+    },
+    "/api/cameras/{camera_id}/alignment": {
+      "get": {
+        "description": "How far the live view is from the preset the camera is at, without moving it.\n\nThe last-called preset is tried first; if its saved views don't match, the other set-up presets\nare tried, so a preset called from somewhere we don't hear about is still recognised.",
+        "operationId": "camera_alignment_api_cameras__camera_id__alignment_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "title": "Camera Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "discriminator": {
+                    "mapping": {
+                      "busy": "#/components/schemas/AlignmentBusyOut",
+                      "measured": "#/components/schemas/AlignmentMeasuredOut",
+                      "no_match": "#/components/schemas/AlignmentNoMatchOut",
+                      "not_set_up": "#/components/schemas/AlignmentNotSetUpOut"
+                    },
+                    "propertyName": "state"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AlignmentMeasuredOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AlignmentNoMatchOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AlignmentNotSetUpOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AlignmentBusyOut"
+                    }
+                  ],
+                  "title": "Response Camera Alignment Api Cameras  Camera Id  Alignment Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Camera Alignment"
+      }
+    },
+    "/api/cameras/{camera_id}/apply-recommended-tolerance": {
+      "post": {
+        "operationId": "apply_tolerance_api_cameras__camera_id__apply_recommended_tolerance_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "title": "Camera Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply Tolerance"
+      }
+    },
+    "/api/cameras/{camera_id}/calibrate": {
+      "post": {
+        "operationId": "start_calibration_api_cameras__camera_id__calibrate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "title": "Camera Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalibrateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Calibration"
+      }
+    },
+    "/api/cameras/{camera_id}/cancel": {
+      "post": {
+        "operationId": "cancel_job_api_cameras__camera_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "title": "Camera Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Job"
+      }
+    },
+    "/api/cameras/{camera_id}/discover": {
+      "post": {
+        "operationId": "discover_api_cameras__camera_id__discover_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "title": "Camera Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoverOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discover"
+      }
+    },
+    "/api/cameras/{camera_id}/frigate-config": {
+      "get": {
+        "operationId": "frigate_config_api_cameras__camera_id__frigate_config_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "title": "Camera Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrigateConfigOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Frigate Config"
+      }
+    },
+    "/api/cameras/{camera_id}/job": {
+      "get": {
+        "operationId": "current_job_api_cameras__camera_id__job_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "title": "Camera Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/JobOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Current Job Api Cameras  Camera Id  Job Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Current Job"
+      }
+    },
+    "/api/cameras/{camera_id}/nudge": {
+      "post": {
+        "description": "Move the *view* left/right/up/down by roughly px pixels (exact direction needs calibration).",
+        "operationId": "nudge_api_cameras__camera_id__nudge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "title": "Camera Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NudgeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NudgeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Nudge"
+      }
+    },
+    "/api/cameras/{camera_id}/presets": {
+      "post": {
+        "description": "Save where the camera points now as a preset, for cameras that keep no presets themselves.",
+        "operationId": "create_virtual_preset_api_cameras__camera_id__presets_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "title": "Camera Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VirtualPresetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Virtual Preset"
+      }
+    },
+    "/api/cameras/{camera_id}/simulate": {
+      "get": {
+        "operationId": "simulator_state_api_cameras__camera_id__simulate_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "title": "Camera Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimulateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Simulator State"
+      },
+      "post": {
+        "operationId": "simulate_api_cameras__camera_id__simulate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "title": "Camera Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimulateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Simulate"
+      }
+    },
+    "/api/cameras/{camera_id}/snapshot": {
+      "get": {
+        "operationId": "snapshot_api_cameras__camera_id__snapshot_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "title": "Camera Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "w",
+            "required": false,
+            "schema": {
+              "default": 1280,
+              "title": "W",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {}
+            },
+            "description": "A JPEG picture"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Snapshot"
+      }
+    },
+    "/api/captures/{capture_id}": {
+      "get": {
+        "operationId": "capture_image_api_captures__capture_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "capture_id",
+            "required": true,
+            "schema": {
+              "title": "Capture Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "w",
+            "required": false,
+            "schema": {
+              "default": 1920,
+              "title": "W",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {}
+            },
+            "description": "A JPEG picture"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Capture Image"
+      }
+    },
+    "/api/catalog": {
+      "get": {
+        "operationId": "catalog_api_catalog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Catalog"
+      }
+    },
+    "/api/drivers": {
+      "get": {
+        "operationId": "list_drivers_api_drivers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DriverOut"
+                  },
+                  "title": "Response List Drivers Api Drivers Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Drivers"
+      }
+    },
+    "/api/events": {
+      "get": {
+        "description": "Newest first. `before` is the id of the last event already shown, to page further back.",
+        "operationId": "events_api_events_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "camera_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Camera Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EventOut"
+                  },
+                  "title": "Response Events Api Events Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Events"
+      }
+    },
+    "/api/health": {
+      "get": {
+        "operationId": "health_api_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/api/landmarks/{landmark_id}": {
+      "delete": {
+        "operationId": "delete_landmark_api_landmarks__landmark_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "landmark_id",
+            "required": true,
+            "schema": {
+              "title": "Landmark Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Landmark"
+      },
+      "patch": {
+        "operationId": "patch_landmark_api_landmarks__landmark_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "landmark_id",
+            "required": true,
+            "schema": {
+              "title": "Landmark Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LandmarkPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Landmark"
+      }
+    },
+    "/api/presets/{preset_id}": {
+      "delete": {
+        "operationId": "delete_virtual_preset_api_presets__preset_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "preset_id",
+            "required": true,
+            "schema": {
+              "title": "Preset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Virtual Preset"
+      },
+      "get": {
+        "operationId": "get_preset_api_presets__preset_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "preset_id",
+            "required": true,
+            "schema": {
+              "title": "Preset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Preset"
+      },
+      "patch": {
+        "operationId": "patch_preset_api_presets__preset_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "preset_id",
+            "required": true,
+            "schema": {
+              "title": "Preset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresetPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Preset"
+      }
+    },
+    "/api/presets/{preset_id}/align": {
+      "post": {
+        "operationId": "align_preset_api_presets__preset_id__align_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "preset_id",
+            "required": true,
+            "schema": {
+              "title": "Preset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AlignIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Align Preset"
+      }
+    },
+    "/api/presets/{preset_id}/capture": {
+      "post": {
+        "description": "Step 1 of saving a reference: take the picture and estimate where the saved view is in it.",
+        "operationId": "capture_view_api_presets__preset_id__capture_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "preset_id",
+            "required": true,
+            "schema": {
+              "title": "Preset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Capture View"
+      }
+    },
+    "/api/presets/{preset_id}/check": {
+      "post": {
+        "description": "Measure the current view against the saved references without moving the camera.",
+        "operationId": "check_preset_api_presets__preset_id__check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "preset_id",
+            "required": true,
+            "schema": {
+              "title": "Preset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Preset"
+      }
+    },
+    "/api/presets/{preset_id}/goto": {
+      "post": {
+        "operationId": "goto_preset_api_presets__preset_id__goto_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "preset_id",
+            "required": true,
+            "schema": {
+              "title": "Preset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Goto Preset"
+      }
+    },
+    "/api/presets/{preset_id}/landmarks": {
+      "post": {
+        "operationId": "click_landmark_api_presets__preset_id__landmarks_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "preset_id",
+            "required": true,
+            "schema": {
+              "title": "Preset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClickIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LandmarkClickOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Click Landmark"
+      }
+    },
+    "/api/presets/{preset_id}/landmarks/suggest": {
+      "post": {
+        "operationId": "suggest_api_presets__preset_id__landmarks_suggest_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "preset_id",
+            "required": true,
+            "schema": {
+              "title": "Preset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Suggest"
+      }
+    },
+    "/api/presets/{preset_id}/references": {
+      "post": {
+        "operationId": "save_view_api_presets__preset_id__references_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "preset_id",
+            "required": true,
+            "schema": {
+              "title": "Preset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferenceSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save View"
+      }
+    },
+    "/api/references/{reference_id}": {
+      "delete": {
+        "operationId": "remove_reference_api_references__reference_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "reference_id",
+            "required": true,
+            "schema": {
+              "title": "Reference Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Reference"
+      },
+      "patch": {
+        "operationId": "patch_reference_api_references__reference_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "reference_id",
+            "required": true,
+            "schema": {
+              "title": "Reference Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferencePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Reference"
+      }
+    },
+    "/api/references/{reference_id}/image": {
+      "get": {
+        "operationId": "reference_image_api_references__reference_id__image_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "reference_id",
+            "required": true,
+            "schema": {
+              "title": "Reference Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {}
+            },
+            "description": "A JPEG picture"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reference Image"
+      }
+    },
+    "/api/settings": {
+      "get": {
+        "operationId": "ui_settings_api_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Ui Settings"
+      }
+    }
+  }
+}

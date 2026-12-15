@@ -2,7 +2,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app.camera.drivers import get_driver
+from app.camera.drivers import ALIASES, DRIVERS, get_driver
+
+LightingState = Literal["day", "night_color", "night_ir"]
 
 
 def _check_url(value: str, schemes: tuple[str, ...], name: str) -> str:
@@ -13,15 +15,22 @@ def _check_url(value: str, schemes: tuple[str, ...], name: str) -> str:
 
 
 class CameraConnection(BaseModel):
-    # A driver id; "onvif" means tplink_tapo.
-    adapter_type: Literal["onvif", "tplink_tapo", "gwell_yoosee_a28b", "gwell_yoosee_e27", "xiongmai_icsee_a28b",
-                          "simulation"] = "onvif"
+    # A driver id (a key of DRIVERS, or an alias such as "onvif", which means tplink_tapo).
+    adapter_type: str = "onvif"
     onvif_host: str = Field(default="", max_length=255)
     onvif_port: int | None = Field(default=None, ge=1, le=65535)  # None: the driver's default port
     onvif_username: str = Field(default="", max_length=255)
     onvif_password: str = Field(default="", max_length=255)
     stream_url: str = ""
     snapshot_url: str = ""
+
+    @field_validator("adapter_type")
+    @classmethod
+    def known_driver(cls, value: str) -> str:
+        value = value.strip()
+        if value not in DRIVERS and value not in ALIASES:
+            raise ValueError(f"Unknown camera model “{value}”")
+        return value
 
     @field_validator("stream_url")
     @classmethod
@@ -46,6 +55,11 @@ class CameraConnection(BaseModel):
             if not (self.stream_url or self.snapshot_url):
                 raise ValueError("Please give an RTSP stream URL or a snapshot URL so the app can see the camera")
         return self
+
+
+class CameraTestIn(CameraConnection):
+    # True: the answer carries a small JPEG of the picture (image.preview, a data URL).
+    preview: bool = False
 
 
 class CameraCreate(CameraConnection):
@@ -110,11 +124,15 @@ class ReferenceSave(BaseModel):
     offset_x: float = 0.0
     offset_y: float = 0.0
     label: str | None = Field(default=None, max_length=100)
+    # Lighting slot to store the view in. None: the state detected in the picture.
+    state: LightingState | None = None
 
 
 class ReferencePatch(BaseModel):
     label: str | None = Field(default=None, min_length=1, max_length=100)
     status: Literal["active"] | None = None
+    state: LightingState | None = None  # move the view to another lighting slot
+    is_master: bool | None = None  # true: make this view the main one
 
 
 class ClickIn(BaseModel):
@@ -125,10 +143,15 @@ class ClickIn(BaseModel):
 class LandmarkPatch(BaseModel):
     label: str | None = Field(default=None, min_length=1, max_length=100)
     enabled: bool | None = None
+    # New box in master-sample coordinates (0..1). The server re-grades the box.
+    x: float | None = Field(default=None, ge=0, le=1)
+    y: float | None = Field(default=None, ge=0, le=1)
+    w: float | None = Field(default=None, gt=0, le=1)
+    h: float | None = Field(default=None, gt=0, le=1)
 
 
 class SimulationIn(BaseModel):
-    lighting: Literal["day", "night_color", "night_ir"] | None = None
+    lighting: LightingState | None = None
     inverted: bool | None = None
 
 
@@ -141,3 +164,17 @@ class VirtualPresetIn(BaseModel):
         if not value.strip():
             raise ValueError("Please give the preset a name")
         return value.strip()
+
+
+class DetectIn(BaseModel):
+    """Find out which camera answers at an address. Credentials only travel in this body."""
+
+    host: str = Field(min_length=1, max_length=255)
+    username: str = Field(default="", max_length=255)
+    password: str = Field(default="", max_length=255)
+    port: int | None = Field(default=None, ge=1, le=65535)
+
+
+class LoginIn(BaseModel):
+    username: str = Field(max_length=255)
+    password: str = Field(max_length=255)

@@ -16,10 +16,20 @@ from app.control.settle import _small, camera_shift
 from app.models import Camera, Landmark, Preset, Reference
 from app.vision import landmarks as lm
 from app.vision.imaging import structure, work_scale
-from app.vision.lighting import describe
+from app.vision.lighting import STATE_IDS, describe, label_of, state_of, with_state
 from app.vision.matcher import LandmarkBox, global_shift, load_reference
 
 STABILITY_DELAY = 1.5
+# Soft caps on saved views: more samples slow matching down and rarely help.
+MAX_SAMPLES_PER_STATE = 4
+MAX_SAMPLES_PER_PRESET = 12
+# A user-placed landmark box (normalised) may not be smaller or larger than this.
+MIN_LANDMARK_SIZE = 0.02
+MAX_LANDMARK_SIZE = 0.6
+
+
+class SampleLimitReached(ValueError):
+    """Saving one more view would pass a soft cap."""
 
 
 def stable_path(reference: Reference) -> Path:
@@ -41,9 +51,10 @@ def ignored_cells(preset: Preset) -> list[int]:
 
 
 async def capture_pair(
-    client: CameraClient, delay: float = STABILITY_DELAY, cancel: CancelToken | None = None,
+    client: CameraClient, delay: float | None = None, cancel: CancelToken | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Two frames a moment apart. The second one shows what moves on its own (leaves, water, noise)."""
+    delay = STABILITY_DELAY if delay is None else delay
 
     async def wait(awaitable):  # interruptible when run inside a job
         return await cancel.wait(awaitable) if cancel else await awaitable
@@ -72,12 +83,19 @@ def save_reference(
     offset: tuple[float, float] = (0.0, 0.0),
     status: str = "active",
     label: str | None = None,
+    state: str | None = None,
 ) -> Reference:
+    """Store a view. `state` overrides the detected lighting state (stored as a manual choice)."""
     lighting = describe(frame)
+    if state and state != lighting["state"]:
+        lighting = with_state(lighting, state)
+    state = lighting["state"]
+    if status == "active":
+        check_sample_limits(preset, state)
     has_master = master_of(preset) is not None
     reference = Reference(
         preset_id=preset.id, image_path="", width=int(frame.shape[1]), height=int(frame.shape[0]),
-        label=label or lighting["label"], lighting=lighting, offset_x=float(offset[0]), offset_y=float(offset[1]),
+        label=label or default_label(preset, state), lighting=lighting, offset_x=float(offset[0]), offset_y=float(offset[1]),
         is_master=status == "active" and not has_master, status=status,
     )
     if reference.is_master:
@@ -104,13 +122,14 @@ def estimate_offset(preset: Preset, frame: np.ndarray) -> dict:
     match, reason = match_best(target, frame)
     if match:
         return {"ok": True, "dx": float(match.d[0]), "dy": float(match.d[1]),
-                "confidence": round(match.measurement.confidence, 3), "method": f"matched “{match.ref.label}”"}
+                "confidence": round(match.measurement.confidence, 3), "method": f"matched “{match.ref.label}”",
+                "reference_id": match.ref.id}
     master = master_of(preset)
     image, master_s = load_reference(master.image_path)
     scale = work_scale(image)
     dx, dy, ncc = global_shift(master_s, structure(cv2.resize(frame, (image.shape[1], image.shape[0]))))
     return {"ok": False, "dx": dx / scale, "dy": dy / scale, "confidence": round(max(ncc, 0), 3),
-            "method": "rough whole-image guess", "reason": reason}
+            "method": "rough whole-image guess", "reason": reason, "reference_id": master.id}
 
 
 def build_target(preset: Preset):
@@ -212,9 +231,9 @@ def delete_reference(db: Session, reference: Reference) -> None:
     db.commit()
     db.refresh(preset)
     if was_master:
-        remaining = [r for r in preset.references if r.status == "active"]
-        if remaining:
-            rebase_master(db, preset, remaining[0])
+        replacement = next_master(preset)
+        if replacement:
+            rebase_master(db, preset, replacement)
         else:
             for landmark in list(preset.landmarks):
                 db.delete(landmark)
@@ -233,3 +252,83 @@ def rebase_master(db: Session, preset: Preset, new_master: Reference) -> None:
         landmark.x += ox / new_master.width
         landmark.y += oy / new_master.height
     db.commit()
+
+
+# -- lighting states -------------------------------------------------------------------------------
+def samples_in_state(preset: Preset, state: str, status: str = "active") -> list[Reference]:
+    return [r for r in preset.references if r.status == status and state_of(r.lighting) == state]
+
+
+def check_sample_limits(preset: Preset, state: str, adding: Reference | None = None) -> None:
+    """Raise SampleLimitReached when one more active view in `state` would pass a soft cap."""
+    active = [r for r in preset.references if r.status == "active" and r is not adding]
+    if sum(1 for r in active if state_of(r.lighting) == state) >= MAX_SAMPLES_PER_STATE:
+        raise SampleLimitReached(f"{label_of(state)} already has {MAX_SAMPLES_PER_STATE} views. "
+                                 "Delete one before saving another.")
+    if len(active) >= MAX_SAMPLES_PER_PRESET:
+        raise SampleLimitReached(f"This preset already has {MAX_SAMPLES_PER_PRESET} saved views. "
+                                 "Delete one before saving another.")
+
+
+def default_label(preset: Preset, state: str) -> str:
+    """The state's label, then "Daylight 2", "Daylight 3" when the name is taken."""
+    taken = {r.label for r in preset.references}
+    base = label_of(state)
+    if base not in taken:
+        return base
+    number = 2
+    while f"{base} {number}" in taken:
+        number += 1
+    return f"{base} {number}"
+
+
+def next_master(preset: Preset) -> Reference | None:
+    """The view that becomes the main one when the main view goes: daylight first, then lamps, then infrared,
+    and the oldest within a state."""
+    active = [r for r in preset.references if r.status == "active"]
+    if not active:
+        return None
+    order = {state: index for index, state in enumerate(STATE_IDS)}
+
+    def key(reference: Reference):
+        created = reference.created_at.timestamp() if reference.created_at else 0.0
+        return order.get(state_of(reference.lighting), len(order)), created
+
+    return min(active, key=key)
+
+
+def set_state(db: Session, reference: Reference, state: str) -> None:
+    """Move a view to another lighting state (a manual choice)."""
+    if state_of(reference.lighting) == state:
+        return
+    if reference.status == "active":
+        check_sample_limits(reference.preset, state, adding=reference)
+    reference.lighting = with_state(reference.lighting, state)
+    db.commit()
+
+
+# -- moving and resizing landmarks ------------------------------------------------------------------
+def update_landmark_box(db: Session, landmark: Landmark, box: tuple[float, float, float, float]) -> Landmark:
+    """Move or resize a landmark (normalised box in main-view space) and grade it again on the main view."""
+    preset = landmark.preset
+    master = master_of(preset)
+    if not master:
+        raise ValueError("save a reference view first")
+    x, y, w, h = (float(v) for v in box)
+    if w < MIN_LANDMARK_SIZE or h < MIN_LANDMARK_SIZE:
+        raise ValueError("The box is too small. Make it at least 2% of the picture wide and high.")
+    if w > MAX_LANDMARK_SIZE or h > MAX_LANDMARK_SIZE:
+        raise ValueError("The box is too large. Landmarks work best as small, distinctive details.")
+    if x < 0 or y < 0 or x + w > 1 + 1e-6 or y + h > 1 + 1e-6:
+        raise ValueError("The box must stay inside the picture.")
+    x, y = min(x, 1 - w), min(y, 1 - h)
+    s, s_stable = _master_structures(master)
+    graded = lm.grade_box(s, (x, y, w, h), overlay_cells(preset.camera), preset.ignore_cells or [], s_stable=s_stable)
+    landmark.x, landmark.y, landmark.w, landmark.h = x, y, w, h
+    landmark.badge, landmark.reason = graded.badge, graded.reason
+    landmark.quality = {"base": {**graded.as_dict(), "x": x, "y": y, "w": w, "h": h}}
+    db.commit()
+    db.refresh(preset)
+    revalidate_landmarks(db, preset)
+    db.refresh(landmark)
+    return landmark

@@ -1,13 +1,13 @@
 # Builds the PTZ Vision Proxy image on this PC, uploads it to a home-lab server over SSH, restarts
 # the Dockge stack there, smoke-tests it and rolls back automatically on failure. No registry involved.
 #
-#   .\scripts\push-image-to-server.ps1 -RemoteHost 192.168.1.50 -RemoteUser me   # deploy a new build
+#   .\scripts\push-image-to-server.ps1 -RemoteHost 192.0.2.50 -RemoteUser me   # deploy a new build
 #   .\scripts\push-image-to-server.ps1 -CopyData                                  # first move: also upload data\ and references\
 #   .\scripts\push-image-to-server.ps1 -Rollback                                  # go back to the image that ran before
 #
 # To avoid typing the same options every time, put them in deploy.local.psd1 in the project folder
 # (git ignores it), for example:
-#   @{ RemoteHost = "192.168.1.50"; RemoteUser = "me"; RemoteStackDirectory = "/opt/stacks/ptz-vision-proxy" }
+#   @{ RemoteHost = "192.0.2.50"; RemoteUser = "me"; RemoteStackDirectory = "/opt/stacks/ptz-vision-proxy" }
 # Options given on the command line win over the file.
 #
 # Before the first run, create the stack in Dockge: paste deploy\compose.yml and your .env

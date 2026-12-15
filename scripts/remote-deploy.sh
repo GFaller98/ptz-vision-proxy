@@ -115,11 +115,16 @@ prepare_folders() {
   chown -R "$APP_UID:$APP_UID" data references logs
 }
 
+# With an expected version, also check the image serves the React app at /. Rollbacks pass no version,
+# so they still accept older images that served the server-rendered pages.
 smoke_test() {
   docker compose exec -T "$SERVICE" python -c "
 import json, sys, urllib.request
 body = json.load(urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=3))
-sys.exit(0 if body.get('status') == 'ok' and (not sys.argv[1] or body.get('version') == sys.argv[1]) else 2)
+ok = body.get('status') == 'ok' and (not sys.argv[1] or body.get('version') == sys.argv[1])
+if ok and sys.argv[1]:
+    ok = b'id=\"root\"' in urllib.request.urlopen('http://127.0.0.1:8080/', timeout=3).read()
+sys.exit(0 if ok else 2)
 " "$1" >/dev/null 2>&1
 }
 

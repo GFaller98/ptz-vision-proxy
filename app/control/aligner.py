@@ -19,7 +19,7 @@ from app.control.jobs import Job
 from app.control.motion import move_by
 from app.control.settle import wait_until_still
 from app.vision.imaging import structure
-from app.vision.lighting import describe, similarity
+from app.vision.lighting import describe, similarity, state_of
 from app.vision.matcher import LandmarkBox, Measurement, measure
 
 MAX_STEP_FRACTION = 0.08  # of frame width, per correction
@@ -101,9 +101,12 @@ def match_reference(target: AlignTarget, ref: RefData, frame: np.ndarray, cur_s:
 
 
 def match_best(target: AlignTarget, frame: np.ndarray) -> tuple[Match | None, str]:
-    """Try references most-similar lighting first; return the most confident reliable match."""
+    """Try samples of the frame's lighting state first, then the most similar lighting; return the most
+    confident reliable match. A confident match (0.85) ends the search early."""
     lighting = describe(frame)
-    ordered = sorted(target.refs, key=lambda r: similarity(lighting, r.lighting), reverse=True)
+    frame_state = lighting["state"]
+    ordered = sorted(target.refs, key=lambda r: (state_of(r.lighting) == frame_state, similarity(lighting, r.lighting),
+                                                 r.is_master), reverse=True)
     cur_s = structure(frame)
     best: Match | None = None
     reasons = []

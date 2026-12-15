@@ -131,3 +131,57 @@ def test_small_offsets_keep_the_strict_agreement():
 
     assert agree_px(0.0) == AGREE_PX
     assert agree_px(10.0) < AGREE_PX + 2
+
+
+def test_lighting_states_for_the_three_simulator_modes():
+    client = sim()
+    for mode in ("day", "night_color", "night_ir"):
+        lighting = describe(frame_at(client, 0, 0, mode))
+        assert lighting["state"] == mode
+        assert lighting["borderline"] is False
+
+
+def test_borderline_near_the_thresholds():
+    from app.vision.lighting import NIGHT_BRIGHTNESS
+
+    def grey_with(value: int, saturation: int) -> np.ndarray:
+        import cv2
+
+        hsv = np.zeros((180, 320, 3), np.uint8)
+        hsv[..., 0], hsv[..., 1], hsv[..., 2] = 60, saturation, value
+        return cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+
+    dusk = describe(grey_with(int(NIGHT_BRIGHTNESS) + 3, 120))
+    assert dusk["state"] == "day" and dusk["borderline"] is True
+    clear = describe(grey_with(200, 120))
+    assert clear["state"] == "day" and clear["borderline"] is False
+    washed_out = describe(grey_with(200, 13))
+    assert washed_out["borderline"] is True
+
+
+def test_state_of_handles_legacy_and_manual_descriptions():
+    from app.vision.lighting import similarity, state_of, with_state
+
+    assert state_of({"brightness": 140.0, "saturation": 80.0, "infrared": False, "label": "Daylight"}) == "day"
+    assert state_of({"brightness": 60.0, "saturation": 80.0, "infrared": False, "label": "Night (lamps)"}) == "night_color"
+    assert state_of({"brightness": 160.0, "saturation": 3.0, "infrared": True, "label": "Night (infrared)"}) == "night_ir"
+    assert state_of({}) == "day" and state_of(None) == "day"
+    manual = with_state({"brightness": 140.0, "infrared": False}, "night_color")
+    assert state_of(manual) == "night_color" and manual["state_source"] == "manual"
+    a = {"brightness": 100.0, "infrared": False, "state": "day"}
+    assert similarity(a, {"brightness": 120.0, "infrared": False, "state": "day"}) == 1.0
+    assert similarity(a, {"brightness": 140.0, "infrared": False, "state": "day"}) < 1.0
+
+
+def test_grading_a_user_box_keeps_its_size_and_uses_the_click_rules():
+    client = sim(inverted=False)
+    first, second = frame_at(client, 0, 0), frame_at(client, 0, 0)
+    s = structure(first)
+    pick = lm.suggest(s, 1)[0]
+    graded = lm.grade_box(s, (pick.x, pick.y, pick.w, pick.h), s_stable=structure(second))
+    assert graded.badge == "green"
+    assert graded.w == pytest.approx(pick.w, abs=0.01) and graded.h == pytest.approx(pick.h, abs=0.01)
+    clock = lm.grade_box(s, (0.0, 0.0, 0.1, 0.08), overlay_cells=[0, 1, 2])
+    assert clock.badge == "red" and "clock" in clock.reason
+    ignored = lm.grade_box(s, (pick.x, pick.y, pick.w, pick.h), ignore_cells=list(range(144)))
+    assert ignored.badge == "red" and "ignored" in ignored.reason
