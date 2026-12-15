@@ -12,11 +12,18 @@ What the camera does (XM535 sold as iCSee "A28b", firmware V5.07.X02.000A07F3.10
 Units. A move of 1.0 unit is SECONDS_PER_UNIT seconds of ContinuousMove at PULSE_SPEED. relative_move runs the
 motor for |units| * SECONDS_PER_UNIT seconds, pan first and then tilt, and stops it with Stop. The time between
 the two commands cannot be made exact, so the shortest pulse is MIN_PULSE: move_quantum is set to it, and
-app.control.motion rounds smaller moves up to one pulse or drops them. With the values below the quantum is
-0.02 units, the size of calibration's first probe (FIRST_PROBE), so calibration starts at the smallest move.
+app.control.motion rounds smaller moves up to one pulse or drops them.
 
-None of the timings have been measured on hardware yet: SECONDS_PER_UNIT, MIN_PULSE and MOTION_LATENCY are
-starting values. A 1 s ContinuousMove at 0.5 moves the view clearly, which is all that is known so far.
+Measured on two units (sub stream, 640 px wide, speed 0.5, Stop sent after the pulse):
+
+  * pan: 0.05 s moves about 12 px, 0.1 s about 20 px, 0.2 s about 29 px (the motor ramps up, so short
+    pulses are not proportional);
+  * tilt: 0.05 s is unreliable (0 to 6 px), 0.1 s moves about 28 px, 0.2 s about 68 px;
+  * the camera's own GotoPreset lands within about 4 px of where the preset was saved;
+  * the delay before a move shows in the pictures depends on the stream: about 4.5 s through a go2rtc
+    restream of an ffmpeg re-encoder. Calibration measures it.
+
+MIN_PULSE is 0.1 s, the shortest pulse that moves both axes every time.
 """
 
 import asyncio
@@ -32,10 +39,10 @@ from app.camera.pictures import ptz_lens
 
 logger = logging.getLogger(__name__)
 
-MOTION_LATENCY = 2.5  # seconds before a move shows in the pictures (not measured yet)
+MOTION_LATENCY = 2.5  # seconds before a move shows in the pictures; calibration measures the real value
 PULSE_SPEED = 0.5  # ContinuousMove velocity of an emulated move (the camera's DefaultPTZSpeed)
-SECONDS_PER_UNIT = 10.0  # one unit of relative move = this many seconds at PULSE_SPEED (initial value)
-MIN_PULSE = 0.2  # shortest ContinuousMove-to-Stop time an emulated move uses, in seconds (initial value)
+SECONDS_PER_UNIT = 10.0  # one unit of relative move = this many seconds at PULSE_SPEED
+MIN_PULSE = 0.1  # shortest ContinuousMove-to-Stop time that moves both axes reliably, in seconds
 # The camera reports DefaultPTZTimeout PT5S. Whether it ends a ContinuousMove after that is unknown, so one
 # pulse stays below it and longer moves are made of several pulses.
 MAX_PULSE = 4.0
