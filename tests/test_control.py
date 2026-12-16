@@ -178,3 +178,118 @@ async def test_cancel_interrupts_a_slow_picture_wait():
     with pytest.raises(JobCancelled):
         await waiter
     assert time.monotonic() - started < 0.2
+
+
+async def test_whole_step_camera_does_not_round_a_small_error_up_to_a_step(monkeypatch):
+    # Seen on a camera whose smallest move is about 78 px: a 5 px pan error was rounded up to one step on the
+    # pan axis while tilt was corrected, which left the view 72 px off in pan.
+    client = make_sim("quantum-align", seed=3, move_noise=0.0, backlash=0.0)
+    ref, boxes = master_reference(client)
+    cal = await calibrate(client, 0.0, 2.0, Job(camera_id="q", kind="calibrate"))
+    step = 0.04  # about 56 px at 1400 px per unit
+    client.move_quantum = step
+    cal.min_step = [step, step]
+    _, pan, tilt = client.state.presets["1"]
+    client.state.pose = [pan + 0.003, tilt + step]  # about 4 px off in pan, one whole step off in tilt
+    sent = []
+    original = client.relative_move
+
+    async def recording(p, t):
+        sent.append((p, t))
+        return await original(p, t)
+
+    monkeypatch.setattr(client, "relative_move", recording)
+    outcome = await align(client, target_for(ref, boxes, cal, tolerance_px=6.0), Job(camera_id="q", kind="align"),
+                          skip_goto=True)
+    assert sent, outcome.steps
+    assert all(p == 0 for p, _ in sent), sent  # the 4 px pan error is left alone
+    assert true_error_px(client) <= 10.0, (true_error_px(client), outcome.steps)
+
+
+async def test_whole_step_camera_leaves_an_error_below_half_a_step_alone():
+    client = make_sim("quantum-small", seed=3, move_noise=0.0, backlash=0.0)
+    ref, boxes = master_reference(client)
+    cal = await calibrate(client, 0.0, 2.0, Job(camera_id="q2", kind="calibrate"))
+    step = 0.04
+    client.move_quantum = step
+    cal.min_step = [step, step]
+    _, pan, tilt = client.state.presets["1"]
+    client.state.pose = [pan, tilt + 0.012]  # about 17 px off, a third of a step
+    outcome = await align(client, target_for(ref, boxes, cal, tolerance_px=6.0), Job(camera_id="q2", kind="align"),
+                          skip_goto=True)
+    assert outcome.status == "improved" and outcome.corrections == 0, (outcome.status, outcome.message)
+    assert "left as it is" in outcome.message
+
+
+def test_match_best_tries_the_sample_of_the_frames_lighting_state_first(monkeypatch):
+    from app.control import aligner
+
+    client = make_sim("order", seed=11)
+    day_ref, boxes = master_reference(client, "day")
+    client.state.lighting = "night_ir"
+    ir_image = client.render()
+    ir_ref = RefData("ir", "Night (infrared)", ir_image, structure(ir_image), np.zeros(2), describe(ir_image), False)
+    tried = []
+    original = aligner.match_reference
+
+    def recording(target, ref, frame, cur_s=None):
+        tried.append(ref.id)
+        return original(target, ref, frame, cur_s)
+
+    monkeypatch.setattr(aligner, "match_reference", recording)
+    match, _ = aligner.match_best(target_for(day_ref, boxes, None, refs=[day_ref, ir_ref]), ir_image)
+    assert tried[0] == "ir"
+    assert match is not None and match.ref.id == "ir"
+
+
+async def test_a_lighting_state_without_a_sample_gets_a_suggestion(monkeypatch):
+    """Even when the day sample matched an IR frame well, the IR slot is empty, so a suggestion is saved."""
+    from types import SimpleNamespace
+
+    from app.control import service as service_module
+    from app.control.aligner import AlignOutcome, Match
+    from app.vision.matcher import Measurement
+
+    client = make_sim("suggest", seed=11)
+    day_ref, _ = master_reference(client, "day")
+    client.state.lighting = "night_ir"
+    ir_frame = client.render()
+    measurement = Measurement(ok=True, dx=0.0, dy=0.0, confidence=0.95, method="landmarks", reason="")
+    outcome = AlignOutcome(True, "aligned", "ok", final_frame=ir_frame, final_match=Match(day_ref, measurement, np.zeros(2)),
+                           confidence=0.95)
+    day = SimpleNamespace(status="active", lighting=day_ref.lighting)
+    preset = SimpleNamespace(id="p", camera_id="c", name="Front", references=[day])
+    saved = []
+    monkeypatch.setattr(service_module, "save_reference", lambda db, p, frame, stable, offset, status: saved.append(status))
+    monkeypatch.setattr(service_module, "record_event", lambda *args, **kwargs: None)
+
+    async def pair(client, cancel=None):
+        return ir_frame, ir_frame
+
+    monkeypatch.setattr(service_module, "capture_pair", pair)
+    svc = service_module.AlignmentService(credentials=None, jobs=None)
+    job = Job(camera_id="c", kind="align")
+    await svc._maybe_suggest_reference(None, client, preset, outcome, job)
+    assert saved == ["suggested"]
+
+    # A second IR suggestion is not added while one waits for review.
+    pending = SimpleNamespace(status="suggested", lighting=describe(ir_frame))
+    preset.references.append(pending)
+    saved.clear()
+    await svc._maybe_suggest_reference(None, client, preset, outcome, job)
+    assert saved == []
+
+
+def test_align_event_details_carry_the_lighting_states():
+    from app.control.aligner import AlignOutcome, Match
+    from app.control.service import lighting_details
+    from app.vision.matcher import Measurement
+
+    client = make_sim("details", seed=11)
+    day_ref, _ = master_reference(client, "day")
+    client.state.lighting = "night_ir"
+    frame = client.render()
+    measurement = Measurement(ok=True, dx=0.0, dy=0.0, confidence=0.9, method="landmarks", reason="")
+    outcome = AlignOutcome(True, "aligned", "ok", final_frame=frame, final_match=Match(day_ref, measurement, np.zeros(2)))
+    assert lighting_details(outcome) == {"lighting_state": "night_ir", "reference_state": "day"}
+    assert lighting_details(AlignOutcome(False, "not_configured", "none")) == {}

@@ -8,6 +8,14 @@ network translation and frames come out damaged.
 So while the app is working with a camera it keeps ONE connection, over TCP, reads it continuously
 and hands out the newest frame, and closes it again after IDLE_SECONDS without requests.
 
+OpenCV holds one process-wide lock while FFmpeg opens and probes a stream. FFmpeg probes for 5 s by
+default, so six cameras opening together took about 35 s and most pictures timed out. A short probe
+keeps that lock to about a second; the wait for the first keyframe then happens in grab(), outside it.
+
+A stream joined between keyframes can start with packets that do not decode (the Gwell E27 does
+this every time). grab() returns False for those, so a failed grab only ends the connection when no
+grab has worked for GRAB_FAILURE_SECONDS.
+
 Reading must not stop (H.264 frames depend on the ones before), but turning a frame into a picture
 (colour conversion + copy) is half the CPU cost, so that only happens while someone is waiting for one.
 """
@@ -15,7 +23,8 @@ Reading must not stop (H.264 frames depend on the ones before), but turning a fr
 import os
 
 # Must be set before OpenCV opens its first FFmpeg capture. Applies to every RTSP stream we open.
-os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp")
+CAPTURE_OPTIONS = "rtsp_transport;tcp|analyzeduration;500000|probesize;65536"
+os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", CAPTURE_OPTIONS)
 
 import logging  # noqa: E402
 import threading  # noqa: E402
@@ -30,6 +39,8 @@ OPEN_TIMEOUT_MS = 8000
 IDLE_SECONDS = 15.0  # close the stream when nobody asked for a picture for this long (jobs ask every few s)
 WARMUP_SECONDS = 1.0  # frames this soon after connecting may predate the first keyframe
 FRESH_DELAY = 0.15  # a picture must have arrived after it was asked for (settle.py handles the camera's reaction time)
+SINGLE_FRAME_SECONDS = 8.0  # the connection test waits this long for a keyframe
+GRAB_FAILURE_SECONDS = 3.0  # failed grabs for this long (or one that timed out) mean the stream is gone
 
 
 def _open(url: str):
@@ -46,10 +57,10 @@ def single_frame(url: str) -> np.ndarray:
         if not capture.isOpened():
             raise RuntimeError("cannot open the RTSP stream")
         frame, started = None, time.monotonic()
-        while time.monotonic() - started < WARMUP_SECONDS + 1.0:
+        while time.monotonic() - started < SINGLE_FRAME_SECONDS:
             ok, current = capture.read()
             if not ok or current is None:
-                break
+                continue  # nothing decodable before the first keyframe yet
             frame = current
             if time.monotonic() - started >= WARMUP_SECONDS:
                 break
@@ -115,14 +126,18 @@ class RtspReader:
                     backoff = min(backoff * 2, 8.0)
                     continue
                 backoff, opened = 1.0, time.monotonic()
+                last_grab = opened
                 try:
                     while not self._idle():
                         ok = capture.grab()  # decode only; keeps the stream in step
                         now = time.monotonic()
                         if not ok:
+                            if now - last_grab < GRAB_FAILURE_SECONDS:
+                                continue  # an undecodable packet before the next keyframe
                             with self._cond:
                                 self._error = "the RTSP stream stopped sending pictures"
                             break
+                        last_grab = now
                         if now - opened < WARMUP_SECONDS:
                             continue
                         with self._cond:

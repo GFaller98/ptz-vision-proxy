@@ -12,6 +12,12 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 
+# Cancel reasons that mean Frigate is taking the camera over: a job must not send any more moves.
+MANUAL_CONTROL = "manual control from Frigate"
+OTHER_PRESET = "Frigate requested another preset"
+FRIGATE_TAKES_OVER = frozenset({MANUAL_CONTROL, OTHER_PRESET})
+
+
 class JobCancelled(Exception):
     pass
 
@@ -127,6 +133,11 @@ class JobManager:
         except JobCancelled as exc:
             job.state = "cancelled"
             job.update(f"Stopped: {exc}", level="warning")
+        except asyncio.CancelledError:
+            # cancel() gave up waiting and cancelled the task (a camera command was still running).
+            job.state = "cancelled"
+            job.update(f"Stopped: {job.cancel_token.reason or 'cancelled'}", level="warning")
+            raise
         except Exception as exc:
             logger.exception("Job failed", extra={"event": {"camera_id": job.camera_id, "kind": job.kind}})
             job.state = "failed"

@@ -3,17 +3,18 @@
 import datetime as dt
 import logging
 
+from app.camera.drivers import get_driver
 from app.camera.registry import get_client
 from app.control.aligner import AlignOutcome, align
 from app.control.calibration import CalibrationError, calibrate
 from app.control.jobs import Job, JobCancelled, JobManager
-from app.control.references import build_target, capture_pair, save_reference
+from app.control.references import MAX_SAMPLES_PER_STATE, build_target, capture_pair, save_reference
 from app.control.settle import wait_until_still
 from app.core.credentials import CredentialService
 from app.core.events import record_event
 from app.database import SessionLocal
 from app.models import Camera, Preset, Reference
-from app.vision.lighting import describe, similarity
+from app.vision.lighting import describe, similarity, state_of
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +52,11 @@ class AlignmentService:
                 record_event(camera.id, "align_cancelled", f"{preset.name}: stopped ({exc})", preset_id=preset.id)
                 raise
             except Exception as exc:
+                if job.cancel_token.cancelled:
+                    # The request that cancelled the job also interrupted its camera command.
+                    record_event(camera.id, "align_cancelled", f"{preset.name}: stopped ({job.cancel_token.reason})",
+                                 preset_id=preset.id)
+                    raise JobCancelled(job.cancel_token.reason) from exc
                 preset.last_status, preset.last_run_at = "failed", dt.datetime.now(dt.UTC)
                 preset.last_result = {"ok": False, "status": "failed", "message": str(exc), "source": source}
                 db.commit()
@@ -66,8 +72,13 @@ class AlignmentService:
                     ref.use_count += 1
                     ref.last_used_at = dt.datetime.now(dt.UTC)
             db.commit()
+            if outcome.ok and preset.kind == "virtual" and preset.pose_pan is not None and hasattr(client, "set_pose"):
+                # The view matches the preset again, so the camera is where the preset was saved: this
+                # corrects the drift of the dead-reckoned position.
+                client.set_pose(preset.pose_pan, preset.pose_tilt)
             record_event(camera.id, f"align_{outcome.status}", f"{preset.name}: {outcome.message}", preset_id=preset.id,
-                         level=LEVELS.get(outcome.status, "info"), details={**outcome.as_dict(), "source": source})
+                         level=LEVELS.get(outcome.status, "info"),
+                         details={**outcome.as_dict(), "source": source, **lighting_details(outcome)})
             if outcome.ok:
                 await self._maybe_suggest_reference(db, client, preset, outcome, job)
             return outcome.as_dict()
@@ -80,12 +91,18 @@ class AlignmentService:
         if frame is None or outcome.final_match is None:
             return
         lighting = describe(frame)
+        state = lighting["state"]
         active = [r for r in preset.references if r.status == "active"]
         suggested = [r for r in preset.references if r.status == "suggested"]
+        same_state = [r for r in active if state_of(r.lighting) == state]
         closest = max((similarity(lighting, r.lighting) for r in active), default=0.0)
-        if closest >= 0.6 and outcome.confidence >= 0.7:
+        # A lighting state with no saved view of its own always deserves one, even when another state matched.
+        if same_state and closest >= 0.6 and outcome.confidence >= 0.7:
             return
-        if len(suggested) >= 3 or any(similarity(lighting, r.lighting) > 0.8 for r in suggested):
+        if len(same_state) >= MAX_SAMPLES_PER_STATE:
+            return
+        # At most one waiting suggestion per state (three in total).
+        if len(suggested) >= 3 or any(state_of(r.lighting) == state for r in suggested):
             return
         try:
             first, stable = await capture_pair(client, cancel=job.cancel_token)
@@ -118,9 +135,10 @@ class AlignmentService:
                 job.update(f"Moving to preset “{preset.name}” to calibrate there…", 0.01)
                 await client.goto_preset(preset.token)
                 await wait_until_still(client, camera.settle_min_seconds, camera.settle_timeout_seconds, job.cancel_token)
-            job.update("Calibrating: the camera will make a series of small moves (1–4 minutes, depending on how fast pictures arrive)…", 0.02)
+            job.update("Calibrating: the camera will make a series of small moves (a few minutes; up to about 25 when pictures arrive several seconds late or an axis is at the end of its range)…", 0.02)
             try:
-                result = await calibrate(client, camera.settle_min_seconds, camera.settle_timeout_seconds, job)
+                result = await calibrate(client, camera.settle_min_seconds, camera.settle_timeout_seconds, job,
+                                         get_driver(camera.adapter_type).capabilities.min_backlash)
             except CalibrationError as exc:
                 record_event(camera.id, "calibration_failed", f"Calibration failed: {exc}", level="error")
                 job.update(str(exc), 1.0, level="error")
@@ -139,3 +157,13 @@ class AlignmentService:
             return {"ok": True, "message": message, "summary": summary}
         finally:
             db.close()
+
+
+def lighting_details(outcome: AlignOutcome) -> dict:
+    """Lighting of the last frame and of the view it matched, for the per-state statistics."""
+    details: dict = {}
+    if outcome.final_frame is not None:
+        details["lighting_state"] = describe(outcome.final_frame)["state"]
+    if outcome.final_match is not None:
+        details["reference_state"] = state_of(outcome.final_match.ref.lighting)
+    return details

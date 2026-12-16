@@ -15,3 +15,9 @@ scripts/
 *.tgz
 deploy.local.psd1
 *.md
+# Front-end: the web stage builds from frontend/ sources; never send local installs or builds.
+frontend/node_modules
+frontend/dist
+frontend/coverage
+frontend/.tanstack
+app/web/

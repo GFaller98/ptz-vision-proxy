@@ -1,0 +1,186 @@
+{
+  "$schema": "./catalog.schema.json",
+  "version": 1,
+  "models": [
+    {
+      "id": "tplink_tapo",
+      "driver": "tplink_tapo",
+      "vendor": "TP-Link",
+      "brand_aliases": ["tapo", "tp-link", "tplink"],
+      "model": "Tapo (TC40, C500 and similar)",
+      "model_aliases": ["tc40", "c500", "c200", "c210"],
+      "status": "tested",
+      "distinguish": "Set up in the Tapo app; ONVIF on port 2020",
+      "onvif": {
+        "ports": [2020],
+        "device_service_path": "/onvif/device_service",
+        "auth": "ws_security",
+        "close_connection": false,
+        "fingerprint": {
+          "manufacturer": {"regex": "^tp-link", "flags": "i", "verified": false},
+          "model": {"regex": "^(Tapo )?(C|TC)\\d+", "flags": "i", "verified": false}
+        },
+        "lenses": "single"
+      },
+      "rtsp": {
+        "port": 554,
+        "direct_read": true,
+        "streams": [
+          {"id": "main", "path": "/stream1", "resolution": null, "recommended": true},
+          {"id": "sub", "path": "/stream2", "resolution": null, "recommended": false}
+        ]
+      },
+      "picture": {"prefer": "rtsp"},
+      "hints": {
+        "account": "The camera account from the Tapo app (Camera settings, Advanced settings, Camera Account). Used for ONVIF and RTSP.",
+        "stream": "rtsp://USER:PASS@CAMERA-IP:554/stream1 is the main, high-resolution stream.",
+        "setup": ["Create the camera account in the Tapo app before adding the camera."]
+      },
+      "docs": "README.md#tested-hardware"
+    },
+    {
+      "id": "gwell_yoosee_a28b",
+      "driver": "gwell_yoosee_a28b",
+      "vendor": "Gwell (Yoosee)",
+      "brand_aliases": ["yoosee", "gwell", "gwelltimes", "gwipc"],
+      "model": "A28b and single-lens Yoosee",
+      "model_aliases": ["a28b", "yoosee a28b"],
+      "status": "tested",
+      "distinguish": "Box or dome camera on Gwell firmware 46.00.x; dual-lens units send both lenses stacked",
+      "onvif": {
+        "ports": [5000],
+        "device_service_path": "/onvif/device_service",
+        "auth": "ignored",
+        "close_connection": true,
+        "fingerprint": {
+          "manufacturer": {"regex": "^Technology$", "verified": true},
+          "model": {"regex": "^IPC$", "verified": true},
+          "hardware_id": {"regex": "^Ver 2\\.1$", "verified": true},
+          "firmware": {"regex": "^46\\.00\\.", "verified": true}
+        },
+        "lenses": "stacked_or_single"
+      },
+      "rtsp": {
+        "port": 554,
+        "direct_read": false,
+        "streams": [
+          {
+            "id": "sub",
+            "path": "/onvif2",
+            "resolution": null,
+            "recommended": true,
+            "note": "On firmware 46.00.53 the onvif1 stream does not decode."
+          },
+          {"id": "main", "path": "/onvif1", "resolution": null, "recommended": false}
+        ]
+      },
+      "picture": {"prefer": "go2rtc_frame"},
+      "hints": {
+        "account": "The admin account from the Yoosee app. ONVIF accepts any password; RTSP needs the real one.",
+        "stream": "The app cannot read this camera's RTSP directly. Use a go2rtc restream, or better go2rtc's frame.jpeg as the snapshot URL.",
+        "setup": ["Enable NVR connection in the Yoosee app. A factory reset turns it off."]
+      },
+      "docs": "README.md#gwell--yoosee-a28b"
+    },
+    {
+      "id": "gwell_yoosee_e27",
+      "driver": "gwell_yoosee_e27",
+      "vendor": "Gwell (Yoosee)",
+      "brand_aliases": ["yoosee", "gwell", "gwelltimes", "gwipc"],
+      "model": "E27 bulb",
+      "model_aliases": ["e27", "bulb", "yoosee e27 wifi bulb camera ptz"],
+      "status": "tested",
+      "distinguish": "A PTZ camera in a light bulb that screws into an E27 lamp socket; Gwell firmware 33.00.x",
+      "onvif": {
+        "ports": [5000],
+        "device_service_path": "/onvif/device_service",
+        "auth": "ignored",
+        "close_connection": true,
+        "fingerprint": {
+          "manufacturer": {"regex": "^Technology$", "verified": true},
+          "model": {"regex": "^IPC$", "verified": true},
+          "hardware_id": {"regex": "^Ver 2\\.1$", "verified": true},
+          "firmware": {"regex": "^33\\.00\\.", "verified": true}
+        },
+        "lenses": "single"
+      },
+      "rtsp": {
+        "port": 554,
+        "direct_read": false,
+        "streams": [
+          {"id": "sub", "path": "/onvif2", "resolution": "640x360", "recommended": true},
+          {"id": "main", "path": "/onvif1", "resolution": "1280x720", "recommended": false}
+        ]
+      },
+      "picture": {"prefer": "go2rtc_frame"},
+      "hints": {
+        "account": "The admin account from the Yoosee app. ONVIF accepts any password; RTSP needs the real one.",
+        "stream": "The app cannot read this camera's RTSP directly. Use a go2rtc restream of onvif2, or go2rtc's frame.jpeg as the snapshot URL.",
+        "setup": ["Enable NVR connection in the Yoosee app. A factory reset turns it off."]
+      },
+      "docs": "README.md#gwell--yoosee-e27-bulb"
+    },
+    {
+      "id": "xiongmai_icsee_a28b",
+      "driver": "xiongmai_icsee_a28b",
+      "vendor": "XiongMai (iCSee)",
+      "brand_aliases": ["icsee", "xiongmai", "xm"],
+      "model": "A28b (XM535, dual lens)",
+      "model_aliases": ["a28b", "xm535", "icsee a28b"],
+      "status": "tested",
+      "distinguish": "Set up in the iCSee app; ONVIF on port 8899; both lenses stacked in one frame",
+      "onvif": {
+        "ports": [8899],
+        "device_service_path": "/onvif/device_service",
+        "auth": "ws_security",
+        "close_connection": false,
+        "fingerprint": {
+          "manufacturer": {"regex": "^H264$", "verified": true},
+          "model": {"regex": "^XM535_", "verified": true},
+          "hardware_id": {"regex": "^00001$", "verified": true},
+          "firmware": {"regex": "^V5\\.07\\.X02\\.", "verified": true}
+        },
+        "lenses": "stacked"
+      },
+      "rtsp": {
+        "port": 554,
+        "direct_read": true,
+        "streams": [
+          {
+            "id": "main",
+            "path": "/cam/realmonitor?channel=0&subtype=0",
+            "resolution": "2304x2592",
+            "recommended": true
+          },
+          {"id": "sub", "path": "/cam/realmonitor?channel=0&subtype=1", "resolution": null, "recommended": false}
+        ]
+      },
+      "picture": {"prefer": "go2rtc_frame"},
+      "hints": {
+        "account": "The camera account from the iCSee app. Used for ONVIF and RTSP.",
+        "stream": "The main stream works directly; a go2rtc restream or frame.jpeg is lighter on the camera.",
+        "setup": ["Keep Frigate autotracking off for this camera."]
+      },
+      "docs": "README.md#xiongmai-icsee-a28b"
+    },
+    {
+      "id": "onvif_generic",
+      "driver": "tplink_tapo",
+      "vendor": "Other",
+      "brand_aliases": ["onvif", "generic"],
+      "model": "Other ONVIF camera (RelativeMove)",
+      "model_aliases": [],
+      "status": "fallback",
+      "distinguish": "Any ONVIF camera that supports RelativeMove and has RTSP or an HTTP snapshot",
+      "onvif": null,
+      "rtsp": null,
+      "picture": {"prefer": "rtsp"},
+      "hints": {
+        "account": "The camera's ONVIF account.",
+        "stream": "The camera's RTSP URL or an HTTP snapshot URL.",
+        "setup": ["Untested model. Reports are welcome."]
+      },
+      "docs": "README.md#tested-hardware"
+    }
+  ]
+}

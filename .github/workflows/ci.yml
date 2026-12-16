@@ -1,0 +1,77 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the dev image
+        run: docker build --target dev -t ptz-vision-proxy:dev .
+      - name: Tests
+        run: docker run --rm -v "$PWD:/app" -w /app ptz-vision-proxy:dev pytest -q -p no:cacheprovider
+      - name: Lint
+        run: docker run --rm -v "$PWD:/app" -w /app ptz-vision-proxy:dev ruff check --no-cache app tests scripts
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  contract:
+    # frontend/openapi.json and src/api/schema.d.ts are generated; they must match the backend.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Build the dev image
+        run: docker build --target dev -t ptz-vision-proxy:dev .
+      - name: Export the OpenAPI schema
+        run: docker run --rm -v "$PWD:/app" -w /app ptz-vision-proxy:dev python scripts/export-openapi.py
+      - run: pnpm install --frozen-lockfile
+        working-directory: frontend
+      - run: pnpm gen:api
+        working-directory: frontend
+      - name: Generated files are committed
+        run: git diff --exit-code frontend/openapi.json frontend/src/api/schema.d.ts
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the runtime image
+        run: DOCKER_BUILDKIT=1 docker build --target runtime -t ptz-vision-proxy:ci .

@@ -93,3 +93,120 @@ def test_moving_leaves_are_rejected_with_a_stability_frame():
     assert leaves.badge == "red" and "moment" in leaves.reason
     for pick in lm.suggest(s1, 3, s_stable=s2):
         assert pick.stability >= 0.75
+
+
+def test_two_landmarks_that_disagree_are_reported_not_crashing(monkeypatch):
+    # Two good landmarks far apart put the median between them, so neither is an inlier.
+    from app.vision import matcher
+
+    client = sim()
+    reference = frame_at(client, 0.0, 0.0)
+    shifts = iter([(-20.0, 0.0, 0.9, 0.5), (20.0, 0.0, 0.9, 0.5)])
+    monkeypatch.setattr(matcher, "find_box", lambda *args, **kwargs: next(shifts))
+    boxes = [LandmarkBox("a", 0.2, 0.2, 0.1, 0.1), LandmarkBox("b", 0.7, 0.6, 0.1, 0.1)]
+    result = measure(reference, reference, boxes)
+    assert not result.ok
+    assert result.reason == "landmarks disagree about where the view is"
+
+
+def test_large_offsets_allow_landmarks_to_spread_like_lens_distortion(monkeypatch):
+    # Measured on a wide-angle camera: one step of about 85 px moved five landmarks by -80 to -86 px in x and
+    # -12 to +6 px in y. A fixed 3 px agreement rejected that as "landmarks disagree".
+    from app.vision import matcher
+
+    client = sim()
+    reference = frame_at(client, 0.0, 0.0)
+    shifts = iter([(-86.3, 4.9, 0.9, 0.5), (-84.7, 5.9, 0.8, 0.4), (-84.3, -1.0, 0.8, 0.2),
+                   (-84.3, -2.2, 0.86, 0.2), (-80.1, -12.0, 0.83, 0.4)])
+    monkeypatch.setattr(matcher, "find_box", lambda *args, **kwargs: next(shifts))
+    monkeypatch.setattr(matcher, "work_scale", lambda image: 1.0)
+    boxes = [LandmarkBox(str(i), 0.1 + 0.15 * i, 0.3, 0.08, 0.12) for i in range(5)]
+    result = measure(reference, reference, boxes)
+    assert result.ok, result.reason
+    assert result.dx == pytest.approx(-84, abs=3)
+
+
+def test_small_offsets_keep_the_strict_agreement():
+    from app.vision.matcher import AGREE_PX, agree_px
+
+    assert agree_px(0.0) == AGREE_PX
+    assert agree_px(10.0) < AGREE_PX + 2
+
+
+def test_lighting_states_for_the_three_simulator_modes():
+    client = sim()
+    for mode in ("day", "night_color", "night_ir"):
+        lighting = describe(frame_at(client, 0, 0, mode))
+        assert lighting["state"] == mode
+        assert lighting["borderline"] is False
+
+
+def test_borderline_near_the_thresholds():
+    from app.vision.lighting import NIGHT_BRIGHTNESS
+
+    def grey_with(value: int, saturation: int) -> np.ndarray:
+        import cv2
+
+        hsv = np.zeros((180, 320, 3), np.uint8)
+        hsv[..., 0], hsv[..., 1], hsv[..., 2] = 60, saturation, value
+        return cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+
+    dusk = describe(grey_with(int(NIGHT_BRIGHTNESS) + 3, 120))
+    assert dusk["state"] == "day" and dusk["borderline"] is True
+    clear = describe(grey_with(200, 120))
+    assert clear["state"] == "day" and clear["borderline"] is False
+    washed_out = describe(grey_with(200, 13))
+    assert washed_out["borderline"] is True
+
+
+def test_state_of_handles_legacy_and_manual_descriptions():
+    from app.vision.lighting import similarity, state_of, with_state
+
+    assert state_of({"brightness": 140.0, "saturation": 80.0, "infrared": False, "label": "Daylight"}) == "day"
+    assert state_of({"brightness": 60.0, "saturation": 80.0, "infrared": False, "label": "Night (lamps)"}) == "night_color"
+    assert state_of({"brightness": 160.0, "saturation": 3.0, "infrared": True, "label": "Night (infrared)"}) == "night_ir"
+    assert state_of({}) == "day" and state_of(None) == "day"
+    manual = with_state({"brightness": 140.0, "infrared": False}, "night_color")
+    assert state_of(manual) == "night_color" and manual["state_source"] == "manual"
+    a = {"brightness": 100.0, "infrared": False, "state": "day"}
+    assert similarity(a, {"brightness": 120.0, "infrared": False, "state": "day"}) == 1.0
+    assert similarity(a, {"brightness": 140.0, "infrared": False, "state": "day"}) < 1.0
+
+
+def test_grading_a_user_box_keeps_its_size_and_uses_the_click_rules():
+    client = sim(inverted=False)
+    first, second = frame_at(client, 0, 0), frame_at(client, 0, 0)
+    s = structure(first)
+    pick = lm.suggest(s, 1)[0]
+    graded = lm.grade_box(s, (pick.x, pick.y, pick.w, pick.h), s_stable=structure(second))
+    assert graded.badge == "green"
+    assert graded.w == pytest.approx(pick.w, abs=0.01) and graded.h == pytest.approx(pick.h, abs=0.01)
+    clock = lm.grade_box(s, (0.0, 0.0, 0.1, 0.08), overlay_cells=[0, 1, 2])
+    assert clock.badge == "red" and "clock" in clock.reason
+    ignored = lm.grade_box(s, (pick.x, pick.y, pick.w, pick.h), ignore_cells=list(range(144)))
+    assert ignored.badge == "red" and "ignored" in ignored.reason
+
+
+@pytest.mark.parametrize("box, pan", [
+    (LandmarkBox("top", 0.4, -0.025, 0.2, 0.3), 0.004),  # a saved view's offset pushed it above the frame
+    (LandmarkBox("left", -0.03, 0.4, 0.2, 0.3), -0.004),
+    (LandmarkBox("right", 0.85, 0.4, 0.2, 0.3), 0.004),
+    (LandmarkBox("bottom", 0.4, 0.8, 0.2, 0.3), 0.004),
+])
+def test_landmark_box_partly_outside_the_frame_is_clipped(box, pan):
+    # Pan so the box's content moves away from the edge it crosses and stays in view.
+    client = sim(inverted=False)
+    reference = frame_at(client, 0.0, 0.0)
+    current = frame_at(client, pan, 0.0)
+    hit = measure(reference, current, [box]).hits[0]
+    assert hit.ok
+    assert hit.dx == pytest.approx(-pan * 1400, abs=1.5)
+    assert hit.dy == pytest.approx(0.0, abs=1.5)
+
+
+def test_landmark_box_fully_outside_the_frame_is_skipped():
+    client = sim()
+    reference = frame_at(client, 0.0, 0.0)
+    result = measure(reference, reference, [LandmarkBox("gone", 1.07, 0.2, 0.09, 0.13)])
+    assert not result.ok
+    assert not result.hits[0].ok

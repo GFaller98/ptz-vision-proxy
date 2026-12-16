@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     admin_session_secret: str = Field(min_length=24)
     log_level: str = "INFO"
     enable_simulation: bool = False
+    # Built front-end (index.html + assets/). None: app/web (the image), then frontend/dist (a source checkout).
+    web_dist_dir: Path | None = None
+    # Camera detection probes private addresses only unless this is set.
+    detect_allow_public: bool = False
 
 
 @lru_cache

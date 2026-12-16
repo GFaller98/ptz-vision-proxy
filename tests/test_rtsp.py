@@ -94,3 +94,59 @@ def test_frames_are_only_converted_while_someone_waits():
     assert captures[0].count > grabbed + 5  # still reading, so the stream stays in step
     assert getattr(captures[0], "retrieved", 0) == converted  # but no picture was made
     reader.close()
+
+
+class BrokenStartCapture(FakeCapture):
+    """Fails its first grabs, like a stream joined between keyframes (the Gwell E27 sends broken slices)."""
+
+    def __init__(self, bad_grabs: int) -> None:
+        super().__init__()
+        self.bad_grabs = bad_grabs
+
+    def grab(self):
+        if self.bad_grabs > 0:
+            self.bad_grabs -= 1
+            time.sleep(0.01)
+            return False
+        return super().grab()
+
+
+def test_a_few_undecodable_packets_do_not_drop_the_connection():
+    captures = []
+
+    def opener(url):
+        captures.append(BrokenStartCapture(bad_grabs=3))
+        return captures[-1]
+
+    reader = RtspReader("rtsp://x", opener)
+    reader.frame(timeout=2)
+    assert len(captures) == 1  # reconnecting would hit the same broken start every time
+    reader.close()
+
+
+def test_a_stream_that_keeps_failing_is_reopened(monkeypatch):
+    monkeypatch.setattr(rtsp, "GRAB_FAILURE_SECONDS", 0.2)
+    captures = []
+
+    def opener(url):
+        captures.append(BrokenStartCapture(bad_grabs=10_000 if not captures else 0))
+        return captures[-1]
+
+    reader = RtspReader("rtsp://x", opener)
+    reader.frame(timeout=3)
+    assert len(captures) == 2
+    assert captures[0].released.is_set()
+    reader.close()
+
+
+def test_capture_options_keep_the_probe_short():
+    # OpenCV holds one process-wide lock while FFmpeg probes a new stream (5 s by default), so cameras
+    # opening at the same time queue behind each other. A short probe keeps the lock brief.
+    options = dict(pair.split(";") for pair in rtsp.CAPTURE_OPTIONS.split("|"))
+    assert options["rtsp_transport"] == "tcp"
+    assert int(options["analyzeduration"]) <= 1_000_000
+
+
+def test_single_frame_waits_past_a_broken_start(monkeypatch):
+    monkeypatch.setattr(rtsp, "_open", lambda url: BrokenStartCapture(bad_grabs=3))
+    assert rtsp.single_frame("rtsp://x").shape == (4, 4, 3)

@@ -27,6 +27,13 @@ env/
 build/
 dist/
 
+# --- Front-end ---
+node_modules/
+frontend/coverage/
+frontend/.tanstack/
+app/web/
+*.tsbuildinfo
+
 # --- Tooling caches ---
 .pytest_cache/
 .ruff_cache/
