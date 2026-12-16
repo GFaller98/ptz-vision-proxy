@@ -199,6 +199,45 @@ describe('preset studio', () => {
     expect(body.y).toBeCloseTo(0.6);
   });
 
+  it('saves into a lighting state the user picks instead of the detected one', async () => {
+    const fake = studioServer(studioPreset());
+    server.use(...fake.handlers);
+    const { router } = await openStudio();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save new views to Night (lamps)' }));
+    expect(screen.getByRole('button', { name: 'Stop saving to Night (lamps)' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ slot: 'night_color' }));
+    expect(screen.getByText(/Saving to Night \(lamps\)/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /Save as Night \(lamps\)/ }));
+    await waitFor(() => expect(fake.sent('POST', '/references')).toHaveLength(1));
+    expect(fake.sent('POST', '/references')[0]?.body).toMatchObject({ state: 'night_color' });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Use detected' }));
+    expect(await screen.findByRole('button', { name: /^Save this view/ })).toBeInTheDocument();
+  });
+
+  it('saves straight into a row with its add button, without changing the target', async () => {
+    const fake = studioServer(studioPreset());
+    server.use(...fake.handlers);
+    await openStudio();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add a Night (infrared) view' }));
+    await waitFor(() => expect(fake.sent('POST', '/references')).toHaveLength(1));
+    expect(fake.sent('POST', '/references')[0]?.body).toMatchObject({ state: 'night_ir' });
+    expect(screen.getByRole('button', { name: /^Save this view/ })).toBeInTheDocument();
+  });
+
+  it('opens with the lighting state from a dashboard link chosen', async () => {
+    const fake = studioServer(studioPreset());
+    server.use(...fake.handlers);
+    await openStudio('/presets/preset1?slot=night_ir');
+    expect(screen.getByRole('button', { name: /Save as Night \(infrared\)/ })).toBeInTheDocument();
+  });
+
   it('saves the view first when the first landmark is placed before any sample', async () => {
     const empty = studioPreset({
       reference_list: [],

@@ -13,8 +13,16 @@ import { isExpiredCapture, isFullSlot, useCapture, useSaveReference } from './us
 export const LOW_CONFIDENCE = 0.5;
 
 export interface SaveView {
-  /** Capture the live picture and store it in the detected lighting state. No dialog. */
-  saveView: () => Promise<PresetDetail | null>;
+  /**
+   * Capture the live picture and store it: in `state` when given (a row's "+"), else in the chosen target, else
+   * in the lighting state the server detects. No dialog unless the position estimate is unsure.
+   */
+  saveView: (state?: LightingState) => Promise<PresetDetail | null>;
+  /** Lighting state "Save this view" stores into; null: the detected one. */
+  target: LightingState | null;
+  setTarget: (state: LightingState | null) => void;
+  /** The state the pending picture was meant for (its dialog starts there). */
+  pendingState: LightingState | undefined;
   saving: boolean;
   /** A picture whose position estimate was not confident: waits for "Check alignment" or "Save anyway". */
   pending: Capture | null;
@@ -31,6 +39,8 @@ export interface SaveView {
 
 interface Options {
   preset: PresetDetail;
+  target: LightingState | null;
+  setTarget: (state: LightingState | null) => void;
   onLiveShift: (shift: Shift | null) => void;
   onNeedsAttention: () => void;
 }
@@ -40,10 +50,11 @@ function newSample(before: PresetDetail, after: PresetDetail): Reference | null 
   return after.reference_list.find((r) => !known.has(r.id)) ?? null;
 }
 
-export function useSaveView({ preset, onLiveShift, onNeedsAttention }: Options): SaveView {
+export function useSaveView({ preset, target, setTarget, onLiveShift, onNeedsAttention }: Options): SaveView {
   const capture = useCapture(preset.id);
   const saveReference = useSaveReference(preset.id);
   const [pending, setPending] = useState<Capture | null>(null);
+  const [pendingState, setPendingState] = useState<LightingState | undefined>(undefined);
   const [expired, setExpired] = useState(false);
   const [alignOpen, setAlignOpen] = useState(false);
   const [promptMain, setPromptMain] = useState<Reference | null>(null);
@@ -113,34 +124,40 @@ export function useSaveView({ preset, onLiveShift, onNeedsAttention }: Options):
   // A ref, not state: two calls in the same render (a click and the S key) must not both capture.
   const busyRef = useRef(false);
 
-  const saveView = useCallback(async (): Promise<PresetDetail | null> => {
-    if (busyRef.current) return null;
-    busyRef.current = true;
-    try {
-      setExpired(false);
-      setPending(null);
-      let shot: Capture;
+  const saveView = useCallback(
+    async (state?: LightingState): Promise<PresetDetail | null> => {
+      if (busyRef.current) return null;
+      busyRef.current = true;
+      // A click handler passes its event here; only a lighting state counts.
+      const into = (typeof state === 'string' ? state : undefined) ?? target ?? undefined;
       try {
-        shot = await capture.mutateAsync();
-      } catch {
-        return null; // the mutation cache toasts the reason
+        setExpired(false);
+        setPending(null);
+        let shot: Capture;
+        try {
+          shot = await capture.mutateAsync();
+        } catch {
+          return null; // the mutation cache toasts the reason
+        }
+        if (shot.first) {
+          onLiveShift(null);
+          return await store(shot, [0, 0], into);
+        }
+        const { estimate } = shot;
+        onLiveShift([estimate.dx, estimate.dy]);
+        if (estimate.ok && estimate.confidence >= LOW_CONFIDENCE) {
+          return await store(shot, [estimate.dx, estimate.dy], into);
+        }
+        setPending(shot);
+        setPendingState(into);
+        onNeedsAttention();
+        return null;
+      } finally {
+        busyRef.current = false;
       }
-      if (shot.first) {
-        onLiveShift(null);
-        return await store(shot, [0, 0]);
-      }
-      const { estimate } = shot;
-      onLiveShift([estimate.dx, estimate.dy]);
-      if (estimate.ok && estimate.confidence >= LOW_CONFIDENCE) {
-        return await store(shot, [estimate.dx, estimate.dy]);
-      }
-      setPending(shot);
-      onNeedsAttention();
-      return null;
-    } finally {
-      busyRef.current = false;
-    }
-  }, [capture, onLiveShift, onNeedsAttention, store]);
+    },
+    [capture, onLiveShift, onNeedsAttention, store, target],
+  );
 
   const savePending = useCallback(
     async (offset: Shift, state?: LightingState) => {
@@ -158,6 +175,9 @@ export function useSaveView({ preset, onLiveShift, onNeedsAttention }: Options):
 
   return {
     saveView,
+    target,
+    setTarget,
+    pendingState,
     saving: capture.isPending || saveReference.isPending,
     pending,
     expired,

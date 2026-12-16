@@ -39,6 +39,7 @@ export function AlignSampleDialog() {
           <AlignBody
             key={pending.capture_id}
             capture={pending}
+            intendedState={save.pendingState}
             samples={activeSamples}
             saving={save.saving}
             onCancel={() => save.setAlignOpen(false)}
@@ -56,6 +57,7 @@ export function AlignSampleDialog() {
 
 function AlignBody({
   capture,
+  intendedState,
   samples,
   saving,
   onCancel,
@@ -63,6 +65,8 @@ function AlignBody({
   onRetake,
 }: {
   capture: Capture;
+  /** The lighting state the user chose before saving; the detected one when they did not. */
+  intendedState: LightingState | undefined;
   samples: Reference[];
   saving: boolean;
   onCancel: () => void;
@@ -80,7 +84,7 @@ function AlignBody({
   const [blend, setBlend] = useState<'normal' | 'difference'>('normal');
   const [opacity, setOpacity] = useState(0.5);
   const detected = capture.lighting.state ?? undefined;
-  const [state, setState] = useState<LightingState | undefined>(detected);
+  const [state, setState] = useState<LightingState | undefined>(intendedState ?? detected);
   const [expired, setExpired] = useState(false);
 
   const ghostOffset: [number, number] = ghost

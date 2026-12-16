@@ -165,7 +165,8 @@ them with one click.
 
 **Saved views per lighting state.** Saved views are grouped in three lighting states: *Daylight*, *Night (lamps)*
 in colour and *Night (infrared)* in greyscale. *Save this view* stores the picture in the state the camera is in
-now. Alignment tries the samples of the current state first, then the others. When a state has no sample yet, or
+now. To store it in another state (a night lit well enough to look like day, for example), click that state's
+row first, or use the *+* in the row. Alignment tries the samples of the current state first, then the others. When a state has no sample yet, or
 the lighting is new, the app keeps the picture as a suggested sample for you to approve. Each state shows how many
 landmarks are usable in that lighting and how alignments went. A sample in the wrong state can be moved with its
 menu (*Move to*).

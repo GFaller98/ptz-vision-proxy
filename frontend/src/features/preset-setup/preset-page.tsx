@@ -4,7 +4,7 @@ import { useCallback, useMemo, useState } from 'react';
 
 import { cameraQuery } from '@/api/queries/cameras';
 import { presetQuery } from '@/api/queries/preset';
-import type { Reference } from '@/api/types';
+import type { LightingState, Reference } from '@/api/types';
 import type { Size } from '@/components/frame-viewer';
 import { useJobWatcher } from '@/components/job/use-job-watcher';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -122,8 +122,18 @@ export function PresetPage({ presetId }: { presetId: string }) {
     [],
   );
 
+  // "Save this view" stores into this lighting state; none chosen: the detected one. Kept in the URL, so the
+  // dashboard's "Add a Night (lamps) view" link opens the studio with that state chosen.
+  const saveTarget = search.slot ?? null;
+  const setSaveTarget = useCallback(
+    (slot: LightingState | null) =>
+      void navigate({ search: (previous) => ({ ...previous, slot: slot ?? undefined }), replace: true }),
+    [navigate],
+  );
   const save = useSaveView({
     preset,
+    target: saveTarget,
+    setTarget: setSaveTarget,
     onLiveShift: setLiveShift,
     onNeedsAttention: () => setSearch({ tab: 'views' }),
   });

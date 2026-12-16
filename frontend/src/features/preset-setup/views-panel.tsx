@@ -67,6 +67,8 @@ export function ViewsPanel() {
       },
   );
   const covered = slots.filter((slot) => slot.active_ids.length > 0).length;
+  const target = save.target;
+  const overridden = target !== null && target !== nowState;
 
   return (
     <div className="flex flex-col gap-4 p-4">
@@ -79,11 +81,36 @@ export function ViewsPanel() {
           aria-keyshortcuts="S"
         >
           {save.saving ? <Loader2 className="animate-spin" /> : <CameraIcon />}
-          {save.saving ? 'Saving this view…' : 'Save this view'}
+          {save.saving
+            ? 'Saving this view…'
+            : target
+              ? `Save as ${lightingInfo(target).label}`
+              : 'Save this view'}
           <Kbd className="ml-auto bg-primary-foreground/15 text-primary-foreground">S</Kbd>
         </Button>
+        {overridden ? (
+          <p className="flex items-center gap-1.5 rounded-md bg-info-bg px-2 py-1 text-xs text-info-ink">
+            <span className="min-w-0 flex-1">
+              Saving to {lightingInfo(target).label}
+              {nowState ? (
+                <>
+                  {' '}
+                  although the camera sees <NowState state={nowState} />
+                </>
+              ) : null}
+              .
+            </span>
+            <button
+              type="button"
+              onClick={() => save.setTarget(null)}
+              className="shrink-0 font-medium underline-offset-2 hover:underline"
+            >
+              Use detected
+            </button>
+          </p>
+        ) : null}
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          {nowState ? (
+          {overridden ? null : nowState ? (
             <>
               Camera sees <NowState state={nowState} />
               {liveLighting?.borderline ? (
@@ -285,37 +312,70 @@ function LightingRow({ slot, samples, suggested, brightnessGap, ...actions }: Li
   const Icon = info.icon;
   const now = nowState === slot.state;
   const missing = samples.length === 0;
+  // The row "Save this view" stores into: the chosen one, else the detected one.
+  const chosen = save.target === slot.state;
+  const receiving = chosen || (save.target === null && now);
+  const nowLabel = nowState ? lightingInfo(nowState).label.toLowerCase() : null;
 
   return (
-    <section aria-label={info.label} data-state={slot.state} className="flex flex-col gap-2 px-3 py-3">
+    <section
+      aria-label={info.label}
+      data-state={slot.state}
+      data-target={receiving || undefined}
+      className={cn('flex flex-col gap-2 px-3 py-3 transition-colors', chosen && 'bg-primary/5')}
+    >
       <header className="flex items-center gap-2">
-        <span
-          className={cn(
-            'flex size-7 shrink-0 items-center justify-center rounded-md',
-            missing ? 'bg-muted text-muted-foreground' : 'bg-primary/10 text-primary',
-          )}
-        >
-          <Icon className="size-4" />
-        </span>
-        <h3 className="text-sm font-medium">{info.label}</h3>
-        {now ? (
-          <span className="rounded-full bg-success-bg px-1.5 py-px text-[10px] font-semibold tracking-wide text-success-ink uppercase">
-            Now
-          </span>
-        ) : null}
-        <span className="ml-auto flex items-center gap-1.5 text-xs">
-          {suggested.length ? (
-            <span className="flex items-center gap-1 text-warning-ink">
-              <span className="size-1.5 rounded-full bg-warning" aria-hidden />
-              {suggested.length} to review
-            </span>
-          ) : null}
-          {missing ? (
-            <span className="text-muted-foreground">Missing</span>
-          ) : (
-            <span className="text-muted-foreground">{samples.length} saved</span>
-          )}
-        </span>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-pressed={chosen}
+              aria-label={chosen ? `Stop saving to ${info.label}` : `Save new views to ${info.label}`}
+              onClick={() => save.setTarget(chosen ? null : slot.state)}
+              className="-m-1 flex min-w-0 flex-1 items-center gap-2 rounded-md p-1 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span
+                className={cn(
+                  'flex size-7 shrink-0 items-center justify-center rounded-md',
+                  missing ? 'bg-muted text-muted-foreground' : 'bg-primary/10 text-primary',
+                )}
+              >
+                <Icon className="size-4" />
+              </span>
+              <span className="text-sm font-medium">{info.label}</span>
+              {now ? (
+                <span className="rounded-full bg-success-bg px-1.5 py-px text-[10px] font-semibold tracking-wide text-success-ink uppercase">
+                  Now
+                </span>
+              ) : null}
+              {chosen ? (
+                <span className="rounded-full bg-primary/15 px-1.5 py-px text-[10px] font-semibold tracking-wide text-primary uppercase">
+                  Saving here
+                </span>
+              ) : null}
+              <span className="ml-auto flex items-center gap-1.5 text-xs">
+                {suggested.length ? (
+                  <span className="flex items-center gap-1 text-warning-ink">
+                    <span className="size-1.5 rounded-full bg-warning" aria-hidden />
+                    {suggested.length} to review
+                  </span>
+                ) : null}
+                {missing ? (
+                  <span className="text-muted-foreground">Missing</span>
+                ) : (
+                  <span className="text-muted-foreground">{samples.length} saved</span>
+                )}
+              </span>
+            </button>
+          </TooltipTrigger>
+          <TooltipContent className="max-w-64">
+            {chosen
+              ? 'Click again to save into the lighting the camera detects.'
+              : now
+                ? 'The camera detects this lighting. Click to keep saving here even if it changes.'
+                : `Save new views here${nowLabel ? `, although the camera sees ${nowLabel}` : ''}.`}
+          </TooltipContent>
+        </Tooltip>
         {camera?.driver === 'simulation' ? (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -334,7 +394,7 @@ function LightingRow({ slot, samples, suggested, brightnessGap, ...actions }: Li
         ) : null}
       </header>
 
-      {samples.length || suggested.length || now ? (
+      {
         <div className="flex flex-wrap gap-1.5">
           {samples.map((reference) => (
             <SampleThumb
@@ -353,24 +413,29 @@ function LightingRow({ slot, samples, suggested, brightnessGap, ...actions }: Li
               onDiscard={() => actions.onDiscard(reference)}
             />
           ))}
-          {now ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  aria-label={`Save this view as a ${info.label.toLowerCase()} sample`}
-                  onClick={() => void save.saveView()}
-                  disabled={save.saving}
-                  className="flex aspect-video w-[72px] items-center justify-center rounded-md border border-dashed text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-                >
-                  <Plus className="size-4" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent>Save this view here</TooltipContent>
-            </Tooltip>
-          ) : null}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-label={`Add a ${info.label} view`}
+                onClick={() => void save.saveView(slot.state)}
+                disabled={save.saving}
+                className={cn(
+                  'flex aspect-video w-[72px] items-center justify-center rounded-md border border-dashed text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50',
+                  receiving && 'border-primary/60 text-primary',
+                )}
+              >
+                <Plus className="size-4" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-64">
+              {now || !nowLabel
+                ? 'Save this view here'
+                : `Save this view as ${info.label.toLowerCase()}, although the camera sees ${nowLabel}`}
+            </TooltipContent>
+          </Tooltip>
         </div>
-      ) : null}
+      }
 
       {missing && !now ? <p className="text-xs text-muted-foreground">{info.hint}</p> : null}
       {brightnessGap ? (
