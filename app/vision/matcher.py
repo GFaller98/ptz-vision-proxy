@@ -135,7 +135,9 @@ def find_box(
 ) -> tuple[float, float, float, float] | None:
     """Search for a reference box in the current structure image. Returns (dx, dy, score, uniqueness) in work px."""
     h, w = ref_s.shape
-    x1, y1 = int(box.x * w), int(box.y * h)
+    # A saved view's offset can push a box past the frame edge. Clip it: a negative start would wrap
+    # around as a Python index and leave an empty template, which OpenCV rejects.
+    x1, y1 = max(0, int(box.x * w)), max(0, int(box.y * h))
     x2, y2 = min(w, int((box.x + box.w) * w)), min(h, int((box.y + box.h) * h))
     if x2 - x1 < 12 or y2 - y1 < 12:
         return None

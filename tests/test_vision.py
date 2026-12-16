@@ -185,3 +185,28 @@ def test_grading_a_user_box_keeps_its_size_and_uses_the_click_rules():
     assert clock.badge == "red" and "clock" in clock.reason
     ignored = lm.grade_box(s, (pick.x, pick.y, pick.w, pick.h), ignore_cells=list(range(144)))
     assert ignored.badge == "red" and "ignored" in ignored.reason
+
+
+@pytest.mark.parametrize("box, pan", [
+    (LandmarkBox("top", 0.4, -0.025, 0.2, 0.3), 0.004),  # a saved view's offset pushed it above the frame
+    (LandmarkBox("left", -0.03, 0.4, 0.2, 0.3), -0.004),
+    (LandmarkBox("right", 0.85, 0.4, 0.2, 0.3), 0.004),
+    (LandmarkBox("bottom", 0.4, 0.8, 0.2, 0.3), 0.004),
+])
+def test_landmark_box_partly_outside_the_frame_is_clipped(box, pan):
+    # Pan so the box's content moves away from the edge it crosses and stays in view.
+    client = sim(inverted=False)
+    reference = frame_at(client, 0.0, 0.0)
+    current = frame_at(client, pan, 0.0)
+    hit = measure(reference, current, [box]).hits[0]
+    assert hit.ok
+    assert hit.dx == pytest.approx(-pan * 1400, abs=1.5)
+    assert hit.dy == pytest.approx(0.0, abs=1.5)
+
+
+def test_landmark_box_fully_outside_the_frame_is_skipped():
+    client = sim()
+    reference = frame_at(client, 0.0, 0.0)
+    result = measure(reference, reference, [LandmarkBox("gone", 1.07, 0.2, 0.09, 0.13)])
+    assert not result.ok
+    assert not result.hits[0].ok
