@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import datetime as dt
+import json
 import os
 import shutil
 import time
@@ -10,7 +11,8 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+import websockets
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from sqlalchemy import desc, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, object_session
@@ -18,7 +20,7 @@ from sqlalchemy.orm import Session, object_session
 from app import __version__
 from app.api import schemas
 from app.api import schemas_out as out
-from app.camera import last_picture
+from app.camera import go2rtc, last_picture
 from app.camera.drivers import DRIVERS, get_driver, resolve_driver_id
 from app.camera.drivers.base import ConnectionSettings
 from app.camera.drivers.simulation.client import SimulatorCameraClient
@@ -48,7 +50,7 @@ from app.control.references import (
     update_landmark_box,
 )
 from app.core.events import record_event
-from app.database import get_db
+from app.database import SessionLocal, get_db
 from app.models import Camera, Event, Landmark, Preset, Reference
 from app.runtime import alignment, credentials, jobs, proxies
 from app.vision.lighting import STATE_IDS, STATES, describe, state_of
@@ -170,6 +172,7 @@ def camera_out(camera: Camera, with_presets: bool = False) -> dict:
         "onvif_host": camera.onvif_host, "onvif_port": camera.onvif_port, "onvif_username": camera.onvif_username,
         "stream_url": credentials.redact_url(credentials.decrypt(camera.stream_url_enc)),
         "snapshot_url": credentials.redact_url(credentials.decrypt(camera.snapshot_url_enc)),
+        "live_preview": go2rtc.live_source(credentials.decrypt(camera.snapshot_url_enc)) is not None,
         "proxy_port": camera.proxy_port, "proxy_running": proxies.is_running(camera.id),
         "capabilities": camera.capabilities or {},
         "calibration": {**cal.summary(), "calibrated_at": cal.calibrated_at} if cal else None,
@@ -219,7 +222,8 @@ def preset_detail(preset: Preset) -> dict:
         "reference_list": [reference_out(r) for r in preset.references],
         "landmark_list": [landmark_out(m) for m in preset.landmarks],
         "camera": {"id": preset.camera.id, "name": preset.camera.name, "calibrated": bool(preset.camera.calibration),
-                   "tolerance_px": preset.camera.tolerance_px},
+                   "tolerance_px": preset.camera.tolerance_px,
+                   "live_preview": go2rtc.live_source(credentials.decrypt(preset.camera.snapshot_url_enc)) is not None},
         "lighting_slots": lighting_slots(preset),
     }
 
@@ -533,6 +537,76 @@ async def last_snapshot(camera_id: str, w: int = 1280, db: Session = Depends(get
     response = _jpeg(frame, w)
     response.headers.update({"X-Picture-Source": source, "X-Captured-At": f"{taken_at:.3f}"})
     return response
+
+
+LIVE_MAX_MESSAGE = 4 * 1024 * 1024  # an fMP4 segment of a substream is a few KB; keyframes stay well below this
+
+
+def _same_origin(websocket: WebSocket) -> bool:
+    """Browsers send Origin on every WebSocket; it must name this host, or another site is using our cookie."""
+    origin = websocket.headers.get("origin")
+    if origin is None:
+        return True  # not a browser (scripts, tests); the session cookie still has to be valid
+    host = websocket.headers.get("host", "")
+    return origin.split("://", 1)[-1].rstrip("/") == host
+
+
+@router.websocket("/cameras/{camera_id}/live")
+async def live_video(websocket: WebSocket, camera_id: str) -> None:
+    """Live video from go2rtc for Media Source Extensions, relayed as it is.
+
+    The browser sends go2rtc's MSE request ({"type": "mse", "value": "<codecs>"}); go2rtc answers with the
+    codec as text, then fragmented MP4 as binary messages. Only MSE requests go upstream. Close codes: 4401
+    signed out, 4403 another origin, 4404 no such camera or no go2rtc snapshot URL, 4502 go2rtc unreachable.
+    """
+    await websocket.accept()
+    if websocket.session.get("admin") != get_settings().admin_username:
+        await websocket.close(4401, "Please sign in again")
+        return
+    if not _same_origin(websocket):
+        await websocket.close(4403, "Wrong origin")
+        return
+    with SessionLocal() as db:
+        camera = db.get(Camera, camera_id)
+        source = go2rtc.live_source(credentials.decrypt(camera.snapshot_url_enc)) if camera else None
+    if source is None:
+        await websocket.close(4404, "No live video for this camera")
+        return
+    try:
+        upstream = await websockets.connect(source, max_size=LIVE_MAX_MESSAGE, open_timeout=5)
+    except (OSError, TimeoutError, websockets.WebSocketException):
+        await websocket.close(4502, "go2rtc is not reachable")
+        return
+
+    async def to_go2rtc() -> None:
+        while True:
+            text = await websocket.receive_text()
+            try:
+                message = json.loads(text)
+            except ValueError:
+                continue
+            if isinstance(message, dict) and message.get("type") == "mse" and isinstance(message.get("value"), str):
+                await upstream.send(json.dumps({"type": "mse", "value": message["value"]}))
+
+    async def to_browser() -> None:
+        async for message in upstream:
+            if isinstance(message, bytes):
+                await websocket.send_bytes(message)
+            else:
+                await websocket.send_text(message)
+
+    tasks = [asyncio.create_task(to_go2rtc()), asyncio.create_task(to_browser())]
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await upstream.close()
+        try:
+            await websocket.close()
+        except (RuntimeError, WebSocketDisconnect):
+            pass  # the browser already went away
 
 
 @router.post("/cameras/{camera_id}/calibrate", response_model=out.JobOut, dependencies=admin)

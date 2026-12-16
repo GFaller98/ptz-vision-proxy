@@ -37,6 +37,7 @@ export function makeCamera(overrides: Partial<Camera> = {}): Camera {
     onvif_username: 'admin',
     stream_url: '',
     snapshot_url: '',
+    live_preview: false,
     proxy_port: 2001,
     proxy_running: true,
     capabilities: {},
@@ -82,7 +83,7 @@ export function makePresetDetail(overrides: Partial<PresetDetail> = {}): PresetD
     frame: { width: 1280, height: 720 },
     reference_list: [],
     landmark_list: [],
-    camera: { id: 'cam1', name: 'Front gate', calibrated: true, tolerance_px: 4 },
+    camera: { id: 'cam1', name: 'Front gate', calibrated: true, tolerance_px: 4, live_preview: false },
     lighting_slots: [],
     ...overrides,
   };

@@ -155,6 +155,7 @@ export function StudioCanvas() {
       fit="fill"
       badge="top-right"
       kept={false}
+      live={preset.camera.live_preview && !studio.livePaused}
       alt={`Live picture of ${preset.camera.name}`}
       onState={(state) => {
         if (state.picture) studio.setLiveSize({ width: state.picture.width, height: state.picture.height });

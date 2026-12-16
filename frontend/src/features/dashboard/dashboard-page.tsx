@@ -16,7 +16,8 @@ import { CompareDialog } from '@/features/compare/compare-dialog';
 import { CameraTile, TileSkeleton } from './camera-tile';
 import { fleetSummary, matchesFilter, useFleetStatus, type DashboardFilter } from './camera-status';
 import { PictureRefreshSelect } from './picture-refresh-select';
-import { usePictureRefresh } from './picture-refresh';
+import { effectiveRefresh, usePictureRefresh } from './picture-refresh';
+import { liveVideoSupported } from '@/components/snapshot/use-live-video';
 
 const route = getRouteApi('/_app/');
 
@@ -103,7 +104,10 @@ function Fleet({
   onCompare: (cameraId: string, presetId: string) => void;
 }) {
   const status = useFleetStatus(cameras);
-  const [refresh] = usePictureRefresh();
+  const [stored] = usePictureRefresh();
+  const liveAvailable =
+    liveVideoSupported() && cameras.some((camera) => camera.enabled && camera.live_preview);
+  const refresh = effectiveRefresh(stored, liveAvailable);
   const shown = cameras.filter((camera) => matchesFilter(status.tones.get(camera.id), filter));
 
   return (
@@ -113,7 +117,7 @@ function Fleet({
         description={<span className="tabular">{fleetSummary(status)}</span>}
         actions={
           <>
-            <PictureRefreshSelect />
+            <PictureRefreshSelect liveAvailable={liveAvailable} />
             <Button size="sm" onClick={onAdd}>
               <Plus />
               Add camera

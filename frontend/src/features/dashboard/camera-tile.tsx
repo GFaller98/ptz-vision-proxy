@@ -40,6 +40,7 @@ import {
   MISSING_PICTURE_RETRY_MS,
   TILE_PICTURE_WIDTH,
   pictureInterval,
+  showsLiveVideo,
   staggerDelay,
   type PictureRefresh,
 } from './picture-refresh';
@@ -151,6 +152,7 @@ export function CameraTile({ camera, index, count, refresh, comparing, onCompare
             intervalMs={intervalMs}
             enabled={live}
             compact
+            live={showsLiveVideo(camera, refresh)}
             alt={`${camera.name}, live picture`}
             onState={(state) => setHasPicture(state.picture !== null)}
           />

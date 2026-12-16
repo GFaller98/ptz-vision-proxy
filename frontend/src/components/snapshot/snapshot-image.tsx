@@ -1,5 +1,5 @@
 import { History, Loader2, RotateCw } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 
 import { FreshnessBadge } from './freshness-badge';
 import { MediaErrorState } from './media-error-state';
+import { useLiveVideo, type LiveStatus } from './use-live-video';
 import { useSnapshot, type KeptPicture, type SnapshotState } from './use-snapshot';
 
 export interface SnapshotImageProps {
@@ -29,9 +30,18 @@ export interface SnapshotImageProps {
   compact?: boolean;
   /** Before the first live picture, show the one the server kept (default true). Off where people edit on the picture. */
   kept?: boolean;
-  /** Called whenever the picture, error or loading state changes. */
-  onState?: (state: SnapshotState) => void;
+  /**
+   * Play live video over the picture (the camera's snapshot URL is go2rtc's; see Camera.live_preview). The
+   * picture stays underneath until the video plays and again if it drops; while video plays, pictures are only
+   * fetched every LIVE_PICTURE_INTERVAL_MS.
+   */
+  live?: boolean;
+  /** Called whenever the picture, error, loading or live state changes. */
+  onState?: (state: SnapshotState & { live: LiveStatus }) => void;
 }
+
+/** While live video plays, the picture underneath (kept for when the video drops) refreshes this slowly. */
+export const LIVE_PICTURE_INTERVAL_MS = 30_000;
 
 const BADGE_POSITION = {
   'top-right': 'top-2 right-2',
@@ -61,16 +71,22 @@ export function SnapshotImage({
   alt = 'Live camera picture',
   compact,
   kept: wantKept = true,
+  live = false,
   onState,
 }: SnapshotImageProps) {
-  const state = useSnapshot(cameraId, width, { intervalMs, enabled, kept: wantKept });
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const liveStatus = useLiveVideo(videoRef, cameraId, live && enabled);
+  const playing = liveStatus === 'playing';
+  const pollMs =
+    playing && intervalMs !== false ? Math.max(intervalMs, LIVE_PICTURE_INTERVAL_MS) : intervalMs;
+  const state = useSnapshot(cameraId, width, { intervalMs: pollMs, enabled, kept: wantKept });
   const { picture, kept, error, fetching, nextAttemptAt, refetch } = state;
 
   useEffect(() => {
-    onState?.(state);
+    onState?.({ ...state, live: liveStatus });
     // Report only when something visible changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [picture, kept, error, fetching, nextAttemptAt]);
+  }, [picture, kept, error, fetching, nextAttemptAt, liveStatus]);
 
   return (
     <div className={cn('relative size-full overflow-hidden bg-stage', className)}>
@@ -84,7 +100,7 @@ export function SnapshotImage({
             draggable={false}
             className={cn('size-full select-none', FIT[fit])}
           />
-          {badge !== 'none' ? (
+          {badge !== 'none' && !playing ? (
             <div className={cn('pointer-events-auto absolute', BADGE_POSITION[badge])}>
               <FreshnessBadge
                 updatedAt={picture.at}
@@ -122,7 +138,43 @@ export function SnapshotImage({
           </span>
         </div>
       )}
+      {live ? (
+        <video
+          ref={videoRef}
+          muted
+          autoPlay
+          playsInline
+          aria-label={alt}
+          aria-hidden={!playing}
+          data-live={liveStatus}
+          className={cn(
+            'absolute inset-0 size-full bg-stage transition-opacity duration-300',
+            FIT[fit],
+            playing ? 'opacity-100' : 'pointer-events-none opacity-0',
+          )}
+        />
+      ) : null}
+      {playing && badge !== 'none' ? (
+        <div className={cn('absolute', BADGE_POSITION[badge])}>
+          <LiveBadge />
+        </div>
+      ) : null}
     </div>
+  );
+}
+
+/** "Live" over a playing video, in place of the picture's age. */
+export function LiveBadge({ className }: { className?: string }) {
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center gap-1.5 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] leading-none font-medium text-white backdrop-blur-sm',
+        className,
+      )}
+    >
+      <span className="size-1.5 animate-pulse rounded-full bg-danger" aria-hidden />
+      Live
+    </span>
   );
 }
 

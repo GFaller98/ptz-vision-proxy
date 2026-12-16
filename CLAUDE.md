@@ -69,6 +69,9 @@ pnpm --dir frontend build      # frontend/dist, served by FastAPI when present
   cameras (the server keeps the RTSP session warm for 15 s). Hidden tabs stop polling.
 - Before its first picture, `SnapshotImage` shows the picture the server kept (`lastSnapshotQuery`,
   `GET /api/cameras/{id}/snapshot/last`, outside the snapshot limiter), dimmed and labelled.
+- Cameras with `live_preview` (a go2rtc `frame.jpeg` snapshot URL) play video through `useLiveVideo`: a WebSocket
+  to `/api/cameras/{id}/live` that the server relays from go2rtc, played with MSE. The picture underneath then
+  polls every 30 s, and takes over when the video drops.
 - `invalidateQueries({ queryKey: ['cameras'] })` never touches pictures or alignment; those have their own roots.
 - Job-starting mutations (`useAlign`, `useCalibrate` in `src/api/mutations/jobs.ts`) seed the job cache. The job
   watcher (`components/job/job-events.ts`) refreshes the affected queries and toasts once when a job ends.

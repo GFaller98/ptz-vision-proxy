@@ -95,8 +95,11 @@ camera.
 The home page measures how far each camera is from its preset right now. Each card shows the distance against the
 tolerance, the horizontal and vertical offset, the calibration state, how many presets are ready, the Frigate
 port and which lighting states (day, lamps, infrared) have a saved view. Filter by *All*, *Needs attention* or
-*Moving*. The picture refresh menu (*Auto*, every 5, 10 or 30 s, or *Paused*) controls how often the cards
-fetch a new picture; *Auto* uses 5 s with a snapshot URL and 10 s over RTSP.
+*Moving*. The picture refresh menu (*Live*, *Auto*, every 5, 10 or 30 s, or *Paused*) controls how the cards
+update; *Auto* fetches a picture every 5 s with a snapshot URL and every 10 s over RTSP. *Live* plays video for
+cameras whose snapshot URL is go2rtc's `frame.jpeg`: the app relays go2rtc's stream as it is, without
+transcoding, and the menu only lists *Live* when at least one camera has such a URL. The camera page and the
+preset studio play live video for those cameras too.
 
 On page load each card shows the last picture the server kept, dimmed and labelled, until a live one arrives.
 A card keeps its last alignment answer while it checks again or after a failed check, and says how old it is.
@@ -376,7 +379,7 @@ Click **Add camera**, type the camera's address and press **Detect**, or pick th
 | Camera address / ONVIF port | The camera's IP address; port 2020 for Tapo, 5000 for Gwell, 8899 for XiongMai. |
 | Username / Password | The camera account from step 1. |
 | RTSP stream URL | Filled from the camera or the catalog, for example `rtsp://192.0.2.31:554/stream1`. The app adds the camera account to the URL when it saves it. |
-| Snapshot URL (optional, recommended) | If Frigate's go2rtc already reads the camera: `http://192.0.2.20:1984/api/frame.jpeg?src=garden`. *Build it from Frigate's go2rtc* fills it from the Frigate host and stream name. Pictures then take a fraction of a second and no extra connection to the camera is opened. Gwell cameras need this or a go2rtc restream. |
+| Snapshot URL (optional, recommended) | If Frigate's go2rtc already reads the camera: `http://192.0.2.20:1984/api/frame.jpeg?src=garden`. *Build it from Frigate's go2rtc* fills it from the Frigate host and stream name. Pictures then take a fraction of a second and no extra connection to the camera is opened, and the camera gets live video in the app. Gwell cameras need this or a go2rtc restream. |
 | Proxy port | The port Frigate uses for this camera, one per camera, inside the published range (2000-2009 by default). The first free one is filled in. |
 
 Press **Test connection**, then **Add camera**. Detection only probes private network addresses; set

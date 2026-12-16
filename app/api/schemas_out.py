@@ -184,6 +184,7 @@ class PresetCameraOut(OutModel):
     name: str
     calibrated: bool
     tolerance_px: float
+    live_preview: bool = Field(description="The camera streams live video through go2rtc (see CameraOut)")
 
 
 class PresetDetailOut(PresetOut):
@@ -253,6 +254,7 @@ class CameraOut(OutModel):
     onvif_username: str
     stream_url: str  # credentials redacted
     snapshot_url: str  # credentials redacted
+    live_preview: bool = Field(description="The snapshot URL is go2rtc's, so /api/cameras/{id}/live streams video")
     proxy_port: int
     proxy_running: bool
     capabilities: dict[str, Any]  # what the camera reported over ONVIF (relative_move, continuous_move, ...)

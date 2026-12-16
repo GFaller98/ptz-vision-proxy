@@ -1,16 +1,18 @@
 import { useQuery } from '@tanstack/react-query';
-import { PowerOff, RefreshCw, ScanSearch } from 'lucide-react';
+import { PowerOff, RefreshCw, ScanSearch, Video, VideoOff } from 'lucide-react';
 import { useState, type KeyboardEvent } from 'react';
 
 import { alignmentQuery } from '@/api/queries/alignment';
 import type { Camera, LiveLighting } from '@/api/types';
 import { JobOverlay } from '@/components/job/job-overlay';
 import { FreshnessBadge } from '@/components/snapshot/freshness-badge';
-import { SnapshotImage } from '@/components/snapshot/snapshot-image';
+import { LiveBadge, SnapshotImage } from '@/components/snapshot/snapshot-image';
+import { liveVideoSupported, type LiveStatus } from '@/components/snapshot/use-live-video';
 import type { SnapshotState } from '@/components/snapshot/use-snapshot';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { lightingInfo } from '@/lib/lighting';
 import { useShortcut } from '@/lib/shortcuts';
+import { useLocalStorage } from '@/lib/use-local-storage';
 import { cn } from '@/lib/utils';
 
 import { AlignmentReadout } from './alignment-readout';
@@ -32,11 +34,13 @@ function StageButton({
   label,
   onClick,
   busy,
+  pressed,
   icon: Icon,
 }: {
   label: string;
   onClick: () => void;
   busy?: boolean;
+  pressed?: boolean;
   icon: typeof RefreshCw;
 }) {
   return (
@@ -45,6 +49,7 @@ function StageButton({
         <button
           type="button"
           aria-label={label}
+          aria-pressed={pressed}
           onClick={onClick}
           className="flex size-7 items-center justify-center rounded-md text-white/85 transition-colors outline-none hover:bg-white/15 hover:text-white focus-visible:ring-2 focus-visible:ring-white/70"
         >
@@ -92,7 +97,14 @@ export interface CameraStageProps {
  */
 export function CameraStage({ camera, onPicture, className }: CameraStageProps) {
   const { running } = useCameraJob(camera.id);
-  const [picture, setPicture] = useState<SnapshotState | null>(null);
+  const [picture, setPicture] = useState<(SnapshotState & { live: LiveStatus }) | null>(null);
+  // Live video is on by default where the camera has it; the choice is kept per browser.
+  const [liveChosen, setLiveChosen] = useLocalStorage<boolean>('ptz.stageLive', true, (value) =>
+    typeof value === 'boolean' ? value : undefined,
+  );
+  const liveAvailable = camera.enabled && camera.live_preview && liveVideoSupported();
+  const live = liveAvailable && liveChosen;
+  const playing = picture?.live === 'playing';
   const [, , px] = useNudgeStep();
   const nudge = useNudge(camera.id);
   const intervalMs = stageInterval(camera, running);
@@ -134,6 +146,7 @@ export function CameraStage({ camera, onPicture, className }: CameraStageProps) 
         intervalMs={intervalMs}
         enabled={camera.enabled}
         badge="none"
+        live={live}
         alt={`Live picture from ${camera.name}`}
         onState={(state) => {
           setPicture(state);
@@ -150,14 +163,29 @@ export function CameraStage({ camera, onPicture, className }: CameraStageProps) 
 
       {/* Top right: cameras usually burn their clock into the top left corner. */}
       <div className="absolute top-2 right-2 flex items-center gap-1.5">
-        {picture?.picture ? (
+        {playing ? (
+          <LiveBadge />
+        ) : picture?.picture ? (
           <>
-            <FreshnessBadge updatedAt={picture.picture.at} intervalMs={intervalMs} error={picture.error} />
+            <FreshnessBadge
+              updatedAt={picture.picture.at}
+              intervalMs={intervalMs}
+              error={picture.error}
+              fetching={picture.fetching}
+            />
             {picture.picture.lighting ? <LightingTag lighting={picture.picture.lighting} /> : null}
           </>
         ) : null}
         {camera.enabled ? (
           <div className="flex items-center gap-0.5 rounded-lg bg-black/55 p-0.5 backdrop-blur-md">
+            {liveAvailable ? (
+              <StageButton
+                label={live ? 'Show pictures instead of live video' : 'Show live video'}
+                icon={live ? Video : VideoOff}
+                pressed={live}
+                onClick={() => setLiveChosen(!live)}
+              />
+            ) : null}
             <StageButton
               label="Refresh picture"
               icon={RefreshCw}

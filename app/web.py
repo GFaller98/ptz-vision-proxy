@@ -15,7 +15,8 @@ APP_WEB = Path(__file__).parent / "web"  # where the Docker image puts the build
 REPO_DIST = Path(__file__).parents[1] / "frontend" / "dist"  # a source checkout after `pnpm build`
 
 IMMUTABLE = "public, max-age=31536000, immutable"
-CSP = ("default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
+CSP = ("default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
+       "connect-src 'self'; "
        "frame-ancestors 'none'; base-uri 'self'")
 NOT_BUILT = """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>PTZ Vision Proxy</title></head>
 <body style="font-family:system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem;line-height:1.5">

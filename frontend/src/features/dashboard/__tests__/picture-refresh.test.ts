@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { makeCamera, makeJob } from '@/test/fixtures';
 
 import { fleetSummary, latestJob, matchesFilter, shortDriverLabel } from '../camera-status';
-import { needsSnapshotUrlHint, pictureInterval, staggerDelay } from '../picture-refresh';
+import {
+  effectiveRefresh,
+  needsSnapshotUrlHint,
+  pictureInterval,
+  showsLiveVideo,
+  staggerDelay,
+} from '../picture-refresh';
 
 const simulated = makeCamera();
 const rtspOnly = makeCamera({
@@ -78,5 +84,24 @@ describe('camera status helpers', () => {
   it('shortens driver labels', () => {
     expect(shortDriverLabel('TP-Link Tapo (ONVIF)')).toBe('TP-Link Tapo');
     expect(shortDriverLabel('Simulated camera')).toBe('Simulated camera');
+  });
+});
+
+describe('live video', () => {
+  const go2rtc = makeCamera({ ...withSnapshot, live_preview: true });
+
+  it('plays only for cameras with go2rtc, and only when "live" is chosen', () => {
+    expect(showsLiveVideo(go2rtc, 'live')).toBe(true);
+    expect(showsLiveVideo(go2rtc, 'auto')).toBe(false);
+    expect(showsLiveVideo(withSnapshot, 'live')).toBe(false);
+    expect(showsLiveVideo({ ...go2rtc, enabled: false }, 'live')).toBe(false);
+  });
+
+  it('polls like "auto" underneath, and falls back to "auto" when nothing can play live', () => {
+    expect(pictureInterval(go2rtc, 'live', false)).toBe(5_000);
+    expect(pictureInterval(rtspOnly, 'live', false)).toBe(10_000);
+    expect(effectiveRefresh('live', false)).toBe('auto');
+    expect(effectiveRefresh('live', true)).toBe('live');
+    expect(effectiveRefresh('10s', false)).toBe('10s');
   });
 });

@@ -5,10 +5,14 @@ import { useLocalStorage } from '@/lib/use-local-storage';
  * How often dashboard tiles fetch a new picture. "auto" picks per camera: 5 s when the camera has a snapshot
  * URL (or is simulated), 10 s when the picture comes from RTSP. The server keeps an RTSP session open for 15 s
  * after the last frame, so 10 s keeps it warm; 30 s reconnects every time.
+ *
+ * "live" plays video for cameras whose snapshot URL is go2rtc's (Camera.live_preview) and works like "auto" for
+ * the others. It is only offered when at least one camera has live video and the browser can play it.
  */
-export type PictureRefresh = 'auto' | '5s' | '10s' | '30s' | 'paused';
+export type PictureRefresh = 'live' | 'auto' | '5s' | '10s' | '30s' | 'paused';
 
 export const PICTURE_REFRESH_OPTIONS: readonly { value: PictureRefresh; label: string; hint?: string }[] = [
+  { value: 'live', label: 'Live', hint: 'Video from go2rtc; other cameras as in Auto' },
   { value: 'auto', label: 'Auto', hint: '5 s with a snapshot URL, 10 s over RTSP' },
   { value: '5s', label: 'Every 5 s' },
   { value: '10s', label: 'Every 10 s' },
@@ -40,6 +44,22 @@ export function usePictureRefresh() {
   );
 }
 
+/** Tiles play live video: "live" is chosen and the camera streams through go2rtc. */
+export function showsLiveVideo(
+  camera: Pick<Camera, 'live_preview' | 'enabled'>,
+  refresh: PictureRefresh,
+): boolean {
+  return refresh === 'live' && camera.enabled && camera.live_preview;
+}
+
+/**
+ * The refresh the dashboard uses: "live" falls back to "auto" when no camera has live video or the browser
+ * cannot play it (the choice stays stored for when one does).
+ */
+export function effectiveRefresh(refresh: PictureRefresh, liveAvailable: boolean): PictureRefresh {
+  return refresh === 'live' && !liveAvailable ? 'auto' : refresh;
+}
+
 /** The camera's picture comes from a snapshot URL (or the simulator), which answers fast. */
 export function hasFastPicture(camera: Pick<Camera, 'driver' | 'snapshot_url'>): boolean {
   return camera.driver === 'simulation' || camera.snapshot_url.trim() !== '';
@@ -60,7 +80,7 @@ export function pictureInterval(
 ): number | false {
   if (refresh === 'paused') return false;
   if (moving) return MOVING_INTERVAL_MS;
-  if (refresh === 'auto') return hasFastPicture(camera) ? 5_000 : 10_000;
+  if (refresh === 'auto' || refresh === 'live') return hasFastPicture(camera) ? 5_000 : 10_000;
   return FIXED_MS[refresh];
 }
 

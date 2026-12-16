@@ -885,6 +885,11 @@ export interface components {
             /** Id */
             id: string;
             job: components["schemas"]["JobOut"] | null;
+            /**
+             * Live Preview
+             * @description The snapshot URL is go2rtc's, so /api/cameras/{id}/live streams video
+             */
+            live_preview: boolean;
             /** Name */
             name: string;
             /** Onvif Host */
@@ -1642,6 +1647,11 @@ export interface components {
             calibrated: boolean;
             /** Id */
             id: string;
+            /**
+             * Live Preview
+             * @description The camera streams live video through go2rtc (see CameraOut)
+             */
+            live_preview: boolean;
             /** Name */
             name: string;
             /** Tolerance Px */

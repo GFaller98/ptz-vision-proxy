@@ -717,6 +717,11 @@
               }
             ]
           },
+          "live_preview": {
+            "description": "The snapshot URL is go2rtc's, so /api/cameras/{id}/live streams video",
+            "title": "Live Preview",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -803,6 +808,7 @@
           "onvif_username",
           "stream_url",
           "snapshot_url",
+          "live_preview",
           "proxy_port",
           "proxy_running",
           "capabilities",
@@ -3156,6 +3162,11 @@
             "title": "Id",
             "type": "string"
           },
+          "live_preview": {
+            "description": "The camera streams live video through go2rtc (see CameraOut)",
+            "title": "Live Preview",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -3169,7 +3180,8 @@
           "id",
           "name",
           "calibrated",
-          "tolerance_px"
+          "tolerance_px",
+          "live_preview"
         ],
         "title": "PresetCameraOut",
         "type": "object"

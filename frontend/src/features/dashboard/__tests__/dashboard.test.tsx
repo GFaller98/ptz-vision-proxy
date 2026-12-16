@@ -109,6 +109,32 @@ describe('dashboard', () => {
     expect(within(content).getByText(/On target/, { selector: 'p' })).toBeInTheDocument();
   });
 
+  it('offers Live in the refresh menu only when a camera streams through go2rtc', async () => {
+    vi.stubGlobal('MediaSource', { isTypeSupported: () => true });
+    vi.stubGlobal(
+      'WebSocket',
+      class {
+        close() {}
+        send() {}
+      },
+    );
+    try {
+      withCameras([ready({ live_preview: true })]);
+      const first = renderApp('/');
+      await userEvent.click(await screen.findByRole('combobox', { name: 'Picture refresh' }));
+      expect(await screen.findByRole('option', { name: /^Live/ })).toBeInTheDocument();
+      first.unmount();
+
+      withCameras([ready({ live_preview: false })]);
+      renderApp('/');
+      await userEvent.click(await screen.findByRole('combobox', { name: 'Picture refresh' }));
+      expect(await screen.findByRole('option', { name: /^Auto/ })).toBeInTheDocument();
+      expect(screen.queryByRole('option', { name: /^Live/ })).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('does not ask for alignment when no preset has a saved view', async () => {
     const { alignmentCalls } = withCameras([
       makeCamera({ id: 'cam1', name: 'Front gate', presets: [], presets_total: 0, presets_ready: 0 }),
