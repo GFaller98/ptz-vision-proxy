@@ -51,6 +51,41 @@ export const snapshotQuery = (cameraId: string, width: number) =>
     retry: (failureCount, error) => isRetryable(error) && failureCount < 2,
   });
 
+export type KeptPictureSource = 'last_live' | 'saved_view';
+
+export interface KeptSnapshot {
+  blob: Blob;
+  /** When the camera took it (ms since epoch). */
+  at: number;
+  /** The last live picture the server saw, or the preset's saved view when there was none yet. */
+  source: KeptPictureSource;
+}
+
+/**
+ * The picture the server kept for a camera, shown while the first live one loads. The server answers from
+ * memory or disk without contacting the camera, so it skips the snapshot limiter. Fetched once per page; 404
+ * (nothing kept yet) is not retried.
+ */
+export const lastSnapshotQuery = (cameraId: string, width: number) =>
+  queryOptions({
+    queryKey: qk.lastSnapshot(cameraId, width),
+    queryFn: async ({ signal }): Promise<KeptSnapshot> => {
+      const { blob, headers } = await apiBlob(
+        `/api/cameras/${encodeURIComponent(cameraId)}/snapshot/last?w=${width}`,
+        signal,
+      );
+      const seconds = Number(headers.get('X-Captured-At'));
+      return {
+        blob,
+        at: Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : Date.now(),
+        source: headers.get('X-Picture-Source') === 'saved_view' ? 'saved_view' : 'last_live',
+      };
+    },
+    structuralSharing: false,
+    staleTime: Infinity,
+    retry: false,
+  });
+
 /** After a failed poll the next one waits longer: min(3 x base, 30 s). */
 export function snapshotInterval(baseMs: number | false, failed: boolean): number | false {
   if (baseMs === false) return false;

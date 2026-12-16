@@ -19,9 +19,10 @@ import type { Alignment, AlignmentMeasured, AlignmentNoMatch, Camera, Job } from
 import { JOB_LABEL } from '@/components/job/job-events';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { fmtPx, fmtSignedPx } from '@/lib/format';
+import { ago, dateTime, fmtPx, fmtSignedPx } from '@/lib/format';
 import { lightingInfo } from '@/lib/lighting';
 import { TONE_META, type Tone } from '@/lib/tone';
+import { useNow } from '@/lib/use-now';
 import { cn } from '@/lib/utils';
 
 import { hasSavedViews, verdictOf, type Verdict } from './camera-status';
@@ -109,7 +110,7 @@ export function AlignmentReadout({
         </Actions>
       </>
     );
-  } else if (error && !fetching) {
+  } else if (error && !fetching && !alignment) {
     body = (
       <>
         <Message
@@ -133,20 +134,79 @@ export function AlignmentReadout({
     body = <NoMatch camera={camera} result={alignment} onCompare={onCompare} />;
   }
 
+  // Stale while revalidate: the previous answer stays, dimmed, while a new check runs or after one failed.
+  const failedAgain = Boolean(error && alignment && !fetching && !running);
+  const refreshing = fetching && Boolean(alignment) && !running;
+
   return (
     <div
       className="relative flex min-h-[8.5rem] flex-1 flex-col gap-2"
 
       aria-busy={fetching}
     >
-      {fetching && alignment ? (
-        <Loader2
-          className="absolute top-0 right-0 size-3.5 animate-spin text-muted-foreground"
-          aria-label="Checking alignment"
-        />
+      {failedAgain ? (
+        <p
+          role="status"
+          className="flex items-center gap-1.5 rounded-md bg-warning-bg px-2 py-1 text-xs text-warning-ink"
+        >
+          <AlertCircle className="size-3.5 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1 truncate" title={errorMessage(error)}>
+            Last check failed. This is the previous result.
+          </span>
+          <button
+            type="button"
+            onClick={onCheckAgain}
+            className="shrink-0 font-medium underline-offset-2 hover:underline"
+          >
+            Try again
+          </button>
+        </p>
       ) : null}
-      {body}
+      <div
+        className={cn(
+          'flex flex-1 flex-col gap-2 transition-opacity duration-300',
+          (refreshing || failedAgain) && 'opacity-60',
+        )}
+      >
+        {body}
+      </div>
     </div>
+  );
+}
+
+/** An answer older than this (tile off screen, tab hidden, checks failing) is called out in amber. */
+export const ALIGNMENT_STALE_MS = 150_000;
+
+/**
+ * How current the alignment answer is, for the tile header: "Checking…" while a check runs, else "12 s ago",
+ * in amber once it is older than ALIGNMENT_STALE_MS. Nothing before the first answer (the skeleton shows).
+ */
+export function AlignmentFreshness({ updatedAt, fetching }: { updatedAt: number; fetching: boolean }) {
+  const now = useNow(5_000);
+  if (fetching) {
+    return (
+      <span
+        role="status"
+        className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground"
+      >
+        <Loader2 className="size-3 animate-spin" aria-hidden />
+        Checking…
+      </span>
+    );
+  }
+  if (!updatedAt) return null;
+  const stale = now - updatedAt > ALIGNMENT_STALE_MS;
+  return (
+    <span
+      title={`Alignment checked ${dateTime(updatedAt)}`}
+      data-stale={stale || undefined}
+      className={cn(
+        'tabular shrink-0 text-[11px]',
+        stale ? 'font-medium text-warning-ink' : 'text-muted-foreground',
+      )}
+    >
+      {stale ? `Checked ${ago(updatedAt, now)}` : ago(updatedAt, now)}
+    </span>
   );
 }
 

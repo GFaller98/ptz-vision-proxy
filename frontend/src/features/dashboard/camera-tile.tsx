@@ -33,7 +33,7 @@ import { cameraTone, TONE_META } from '@/lib/tone';
 import { useInView } from '@/lib/use-in-view';
 import { cn } from '@/lib/utils';
 
-import { AlignmentReadout } from './alignment-readout';
+import { AlignmentFreshness, AlignmentReadout } from './alignment-readout';
 import { alignmentSignal, hasSavedViews, latestJob } from './camera-status';
 import { DriverBadge } from './driver-badge';
 import {
@@ -184,6 +184,9 @@ export function CameraTile({ camera, index, count, refresh, comparing, onCompare
             </Link>
           </h2>
           {!camera.enabled ? <Badge variant="secondary">Disabled</Badge> : null}
+          {camera.enabled && savedViews && !moving && !busy ? (
+            <AlignmentFreshness updatedAt={alignment.dataUpdatedAt} fetching={alignment.isFetching} />
+          ) : null}
           <TileMenu
             camera={camera}
             moving={moving}

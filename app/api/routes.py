@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session, object_session
 from app import __version__
 from app.api import schemas
 from app.api import schemas_out as out
+from app.camera import last_picture
 from app.camera.drivers import DRIVERS, get_driver, resolve_driver_id
 from app.camera.drivers.base import ConnectionSettings
 from app.camera.drivers.simulation.client import SimulatorCameraClient
@@ -110,6 +111,11 @@ def iso(value: dt.datetime | None) -> str | None:
     if value is None:
         return None
     return (value if value.tzinfo else value.replace(tzinfo=dt.UTC)).isoformat()
+
+
+def iso_seconds(value: dt.datetime) -> float:
+    """Unix seconds of a stored time (SQLite drops time zones; all stored times are UTC)."""
+    return (value if value.tzinfo else value.replace(tzinfo=dt.UTC)).timestamp()
 
 
 def _jpeg(frame: np.ndarray, width: int | None = None) -> Response:
@@ -459,6 +465,7 @@ async def delete_camera(camera_id: str, db: Session = Depends(get_db)) -> Respon
     await jobs.cancel(camera.id, "camera deleted", wait=True)
     await proxies.stop_camera(camera.id)
     forget_client(camera.id)
+    last_picture.forget(camera.id)
     shutil.rmtree(get_settings().references_dir / camera.id, ignore_errors=True)
     db.delete(camera)
     db.commit()
@@ -482,6 +489,7 @@ async def snapshot(camera_id: str, w: int = 1280, db: Session = Depends(get_db))
         frame = await asyncio.wait_for(get_client(camera, credentials).snapshot(), timeout=15)
     except Exception as exc:
         raise HTTPException(502, f"Could not get a picture from the camera: {exc}") from exc
+    await asyncio.to_thread(last_picture.remember, camera.id, frame)
     response = _jpeg(frame, w)
     lighting = describe(frame)
     response.headers.update({
@@ -489,6 +497,41 @@ async def snapshot(camera_id: str, w: int = 1280, db: Session = Depends(get_db))
         "X-Lighting-Saturation": str(lighting["saturation"]),
         "X-Lighting-Borderline": "true" if lighting["borderline"] else "false",
     })
+    return response
+
+
+def _saved_view_picture(camera: Camera) -> Reference | None:
+    """The main saved view of the preset used most recently, for a camera with no live picture yet."""
+    presets = sorted(camera.presets, key=lambda p: -(p.last_run_at.timestamp() if p.last_run_at else 0))
+    return next((ref for preset in presets if (ref := master_of(preset)) is not None), None)
+
+
+@router.get("/cameras/{camera_id}/snapshot/last", dependencies=admin, response_class=Response, responses=_JPEG)
+async def last_snapshot(camera_id: str, w: int = 1280, db: Session = Depends(get_db)) -> Response:
+    """The last live picture (or, before the first one, the preset's saved view). Never contacts the camera.
+
+    X-Picture-Source is `last_live` or `saved_view`; X-Captured-At is when it was taken (Unix seconds).
+    """
+    camera = _camera(db, camera_id)
+    kept = last_picture.recall(camera.id)
+    if kept is not None:
+        data, taken_at = kept
+        source = "last_live"
+    else:
+        reference = _saved_view_picture(camera)
+        try:
+            data = Path(reference.image_path).read_bytes() if reference else None
+        except OSError:
+            data = None
+        if data is None:
+            raise HTTPException(404, "No picture of this camera yet")
+        taken_at = iso_seconds(reference.created_at)
+        source = "saved_view"
+    frame = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    if frame is None:
+        raise HTTPException(404, "No picture of this camera yet")
+    response = _jpeg(frame, w)
+    response.headers.update({"X-Picture-Source": source, "X-Captured-At": f"{taken_at:.3f}"})
     return response
 
 
@@ -752,6 +795,7 @@ async def camera_alignment(camera_id: str, db: Session = Depends(get_db)) -> dic
         frame = await asyncio.wait_for(get_client(camera, credentials).snapshot(), timeout=15)
     except Exception as exc:
         raise HTTPException(502, f"Could not get a picture from the camera: {exc}") from exc
+    await asyncio.to_thread(last_picture.remember, camera.id, frame)
     first_failure = None
     for preset in candidates:
         result = await _measure(preset, frame)

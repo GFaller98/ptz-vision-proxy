@@ -62,6 +62,54 @@ describe('SnapshotImage', () => {
     expect(screen.getByRole('button', { name: /retry now/i })).toBeInTheDocument();
   });
 
+  it('shows the kept picture, dimmed and labelled, until the live one arrives', async () => {
+    let release: () => void = () => {};
+    const liveHeld = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.get('/api/cameras/:id/snapshot/last', () =>
+        HttpResponse.arrayBuffer(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]).buffer, {
+          headers: {
+            'Content-Type': 'image/jpeg',
+            'X-Picture-Source': 'last_live',
+            'X-Captured-At': String(Date.now() / 1000 - 120),
+          },
+        }),
+      ),
+      http.get('/api/cameras/:id/snapshot', async () => {
+        await liveHeld;
+        return jpeg();
+      }),
+    );
+    renderWithClient(<SnapshotImage cameraId="cam1" width={640} intervalMs={false} />);
+    const kept = await screen.findByRole('img', { name: /saved picture from/i });
+    expect(kept.closest('[data-kept]')).toHaveAttribute('data-kept', 'last_live');
+    expect(screen.getByRole('status')).toHaveTextContent('Loading live picture');
+    expect(screen.getByText(/^Saved picture ·/)).toBeInTheDocument();
+
+    release();
+    expect(await screen.findByRole('img', { name: 'Live camera picture' })).toBeInTheDocument();
+    expect(screen.queryByText('Loading live picture')).not.toBeInTheDocument();
+  });
+
+  it('keeps the kept picture with a retry when the live one fails', async () => {
+    server.use(
+      http.get('/api/cameras/:id/snapshot/last', () =>
+        HttpResponse.arrayBuffer(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]).buffer, {
+          headers: {
+            'Content-Type': 'image/jpeg',
+            'X-Picture-Source': 'saved_view',
+            'X-Captured-At': '1700000000',
+          },
+        }),
+      ),
+      sequence('fail'),
+    );
+    renderWithClient(<SnapshotImage cameraId="cam1" width={640} intervalMs={5000} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Live picture unavailable');
+    expect(screen.getByRole('img', { name: /saved view from/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /retry now/i })).toBeInTheDocument();
+  });
+
   it('revokes the picture on unmount', async () => {
     server.use(sequence('ok'));
     const { unmount } = renderWithClient(<SnapshotImage cameraId="cam1" width={640} intervalMs={false} />);
@@ -78,5 +126,14 @@ describe('FreshnessBadge', () => {
     rerender(<FreshnessBadge updatedAt={Date.now() - 5 * 60_000} intervalMs={5000} />);
     const badge = screen.getByText(/Picture from/);
     expect(badge.closest('[data-stale]')).not.toBeNull();
+  });
+
+  it('shows a spinner only when a stale picture is being replaced', () => {
+    const { rerender } = renderWithClient(
+      <FreshnessBadge updatedAt={Date.now()} intervalMs={5000} fetching />,
+    );
+    expect(screen.getByText('just now').closest('[aria-busy]')).toBeNull();
+    rerender(<FreshnessBadge updatedAt={Date.now() - 5 * 60_000} intervalMs={5000} fetching />);
+    expect(screen.getByText(/Picture from/).closest('[aria-busy]')).not.toBeNull();
   });
 });

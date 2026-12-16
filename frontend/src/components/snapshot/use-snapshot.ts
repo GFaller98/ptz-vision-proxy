@@ -1,31 +1,44 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
-import { snapshotInterval, snapshotQuery } from '@/api/queries/snapshot';
+import {
+  lastSnapshotQuery,
+  snapshotInterval,
+  snapshotQuery,
+  type KeptPictureSource,
+} from '@/api/queries/snapshot';
 import type { LiveLighting } from '@/api/types';
 
 export interface UseSnapshotOptions {
   /** Poll interval in ms; false: fetch once and stop. */
   intervalMs: number | false;
   enabled?: boolean;
+  /** Show the server's kept picture until the first live one arrives (default true). */
+  kept?: boolean;
 }
 
 export interface DisplayedPicture {
   /** Object URL of a picture that decoded fine. */
   url: string;
-  /** When it arrived. */
+  /** When it arrived (live) or was taken (kept). */
   at: number;
   width: number;
   height: number;
   lighting?: LiveLighting;
 }
 
+export interface KeptPicture extends DisplayedPicture {
+  source: KeptPictureSource;
+}
+
 export interface SnapshotState {
-  /** The picture on screen: the newest one that decoded. Never cleared by a failed poll. */
+  /** The live picture on screen: the newest one that decoded. Never cleared by a failed poll. */
   picture: DisplayedPicture | null;
+  /** Before the first live picture: the last one the server kept, or the preset's saved view. */
+  kept: KeptPicture | null;
   /** Last fetch or decode error, cleared by the next good picture. */
   error: Error | null;
-  /** True until the first picture is on screen and nothing failed yet. */
+  /** True until the first live picture is on screen and nothing failed yet. */
   loading: boolean;
   /** A poll is in flight (the old picture stays up). */
   fetching: boolean;
@@ -41,27 +54,22 @@ class DecodeError extends Error {
   }
 }
 
+interface PictureData {
+  blob: Blob;
+  at: number;
+  lighting?: LiveLighting;
+}
+
 /**
- * Live picture of a camera. Each poll arrives as a Blob; it becomes an object URL that is decoded off screen
- * (new Image() + decode()) and only then swapped in, so a corrupt JPEG counts as an error and the previous
- * frame stays. Object URLs are revoked when replaced and on unmount.
+ * Turns each new Blob into an object URL that is decoded off screen (new Image() + decode()) and only then
+ * swapped in, so a corrupt JPEG counts as an error and the previous picture stays. Object URLs are revoked
+ * when replaced and on unmount.
  */
-export function useSnapshot(
-  cameraId: string,
-  width: number,
-  { intervalMs, enabled = true }: UseSnapshotOptions,
-) {
-  const query = useQuery({
-    ...snapshotQuery(cameraId, width),
-    enabled,
-    refetchInterval: (q) => snapshotInterval(intervalMs, q.state.status === 'error'),
-    refetchIntervalInBackground: false,
-  });
+export function useDecodedPicture(data: PictureData | undefined) {
   const [picture, setPicture] = useState<DisplayedPicture | null>(null);
   const [decodeError, setDecodeError] = useState<Error | null>(null);
   const pictureRef = useRef<DisplayedPicture | null>(null);
 
-  const data = query.data;
   useEffect(() => {
     if (!data) return;
     let cancelled = false;
@@ -104,6 +112,32 @@ export function useSnapshot(
     [],
   );
 
+  return { picture, decodeError };
+}
+
+/**
+ * Live picture of a camera, polled. Until the first live picture decodes, the server's kept picture (the
+ * last live one it saw, or the preset's saved view) stands in, so a page load never starts blank. The kept
+ * picture is only requested while there is no live one.
+ */
+export function useSnapshot(
+  cameraId: string,
+  width: number,
+  { intervalMs, enabled = true, kept: wantKept = true }: UseSnapshotOptions,
+) {
+  const query = useQuery({
+    ...snapshotQuery(cameraId, width),
+    enabled,
+    refetchInterval: (q) => snapshotInterval(intervalMs, q.state.status === 'error'),
+    refetchIntervalInBackground: false,
+  });
+  const { picture, decodeError } = useDecodedPicture(query.data);
+
+  const keptQuery = useQuery({ ...lastSnapshotQuery(cameraId, width), enabled: wantKept && !picture });
+  const { picture: keptPicture } = useDecodedPicture(picture ? undefined : keptQuery.data);
+  const kept: KeptPicture | null =
+    !picture && keptPicture && keptQuery.data ? { ...keptPicture, source: keptQuery.data.source } : null;
+
   const failedAt = query.isError ? query.errorUpdatedAt : null;
   const fetchError = query.isError ? query.error : null;
   const error = fetchError ?? decodeError;
@@ -113,6 +147,7 @@ export function useSnapshot(
 
   const state: SnapshotState = {
     picture,
+    kept,
     error,
     loading: !picture && !error,
     fetching: query.isFetching,

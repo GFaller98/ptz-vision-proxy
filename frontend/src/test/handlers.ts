@@ -12,4 +12,8 @@ export const handlers = [
   http.get('/api/settings', () => HttpResponse.json({ simulation_enabled: true })),
   http.get('/api/cameras', () => HttpResponse.json([makeCamera()])),
   http.get('/api/cameras/:id/job', () => HttpResponse.json(null)),
+  // No kept picture unless a test says otherwise.
+  http.get('/api/cameras/:id/snapshot/last', () =>
+    HttpResponse.json({ detail: 'No picture of this camera yet' }, { status: 404 }),
+  ),
 ];

@@ -26,14 +26,21 @@ import {
   SidebarRail,
   SidebarSeparator,
 } from '@/components/ui/sidebar';
+import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { cameraTone, TONE_META } from '@/lib/tone';
+import { cameraTone } from '@/lib/tone';
 
+import { CameraSummary } from './camera-hover-card';
 import { ThemeToggle } from './theme-toggle';
 
 function CameraMenuItem({ camera }: { camera: Camera }) {
   // Alignment comes from the cache only (enabled: false): the sidebar never starts a feature-matching run.
-  const { data: alignment, isError } = useQuery({ ...alignmentQuery(camera.id), enabled: false });
+  const {
+    data: alignment,
+    isError,
+    error,
+    dataUpdatedAt,
+  } = useQuery({ ...alignmentQuery(camera.id), enabled: false });
   // Same factory as the pollers (so the cache always has a queryFn), but this observer never fetches.
   const { data: cachedJob } = useQuery({ ...jobQuery(camera.id), enabled: false });
   const job = cachedJob ?? camera.job;
@@ -41,23 +48,38 @@ function CameraMenuItem({ camera }: { camera: Camera }) {
   const running = job?.state === 'running';
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton asChild tooltip={`${camera.name} · ${TONE_META[tone].label}`}>
-        <Link
-          to="/cameras/$cameraId"
-          params={{ cameraId: camera.id }}
-          activeProps={{ 'data-active': true }}
-          activeOptions={{ exact: false }}
-        >
-          <span className="flex size-4 items-center justify-center">
-            {running ? (
-              <Loader2 className="size-3.5 animate-spin text-info" aria-hidden />
-            ) : (
-              <StatusDot tone={tone} />
-            )}
-          </span>
-          <span className="truncate">{camera.name}</span>
-        </Link>
-      </SidebarMenuButton>
+      {/* The hover card replaces the plain tooltip: it says what the dashboard tile says, in brief. */}
+      <HoverCard openDelay={350} closeDelay={120}>
+        <HoverCardTrigger asChild>
+          <SidebarMenuButton asChild>
+            <Link
+              to="/cameras/$cameraId"
+              params={{ cameraId: camera.id }}
+              activeProps={{ 'data-active': true }}
+              activeOptions={{ exact: false }}
+            >
+              <span className="flex size-4 items-center justify-center">
+                {running ? (
+                  <Loader2 className="size-3.5 animate-spin text-info" aria-hidden />
+                ) : (
+                  <StatusDot tone={tone} />
+                )}
+              </span>
+              <span className="truncate">{camera.name}</span>
+            </Link>
+          </SidebarMenuButton>
+        </HoverCardTrigger>
+        <HoverCardContent side="right" align="start" sideOffset={10} className="w-72 p-3">
+          <CameraSummary
+            camera={camera}
+            tone={tone}
+            alignment={alignment}
+            alignmentError={isError ? error : null}
+            alignmentAt={dataUpdatedAt}
+            job={job}
+          />
+        </HoverCardContent>
+      </HoverCard>
     </SidebarMenuItem>
   );
 }

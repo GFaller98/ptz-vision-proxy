@@ -332,6 +332,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cameras/{camera_id}/snapshot/last": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Last Snapshot
+         * @description The last live picture (or, before the first one, the preset's saved view). Never contacts the camera.
+         *
+         *     X-Picture-Source is `last_live` or `saved_view`; X-Captured-At is when it was taken (Unix seconds).
+         */
+        get: operations["last_snapshot_api_cameras__camera_id__snapshot_last_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/captures/{capture_id}": {
         parameters: {
             query?: never;
@@ -2579,6 +2601,39 @@ export interface operations {
         };
     };
     snapshot_api_cameras__camera_id__snapshot_get: {
+        parameters: {
+            query?: {
+                w?: number;
+            };
+            header?: never;
+            path: {
+                camera_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A JPEG picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    last_snapshot_api_cameras__camera_id__snapshot_last_get: {
         parameters: {
             query?: {
                 w?: number;

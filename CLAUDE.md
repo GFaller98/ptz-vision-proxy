@@ -67,6 +67,8 @@ pnpm --dir frontend build      # frontend/dist, served by FastAPI when present
   camera and preset pages, off on the dashboard; alignment 60 s through `limiter.alignment` (1 per tab);
   snapshots through `limiter.snapshot` (3 per tab), 5 s with a snapshot URL or simulator, 10 s for RTSP-only
   cameras (the server keeps the RTSP session warm for 15 s). Hidden tabs stop polling.
+- Before its first picture, `SnapshotImage` shows the picture the server kept (`lastSnapshotQuery`,
+  `GET /api/cameras/{id}/snapshot/last`, outside the snapshot limiter), dimmed and labelled.
 - `invalidateQueries({ queryKey: ['cameras'] })` never touches pictures or alignment; those have their own roots.
 - Job-starting mutations (`useAlign`, `useCalibrate` in `src/api/mutations/jobs.ts`) seed the job cache. The job
   watcher (`components/job/job-events.ts`) refreshes the affected queries and toasts once when a job ends.

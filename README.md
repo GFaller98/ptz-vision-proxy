@@ -98,6 +98,10 @@ port and which lighting states (day, lamps, infrared) have a saved view. Filter 
 *Moving*. The picture refresh menu (*Auto*, every 5, 10 or 30 s, or *Paused*) controls how often the cards
 fetch a new picture; *Auto* uses 5 s with a snapshot URL and 10 s over RTSP.
 
+On page load each card shows the last picture the server kept, dimmed and labelled, until a live one arrives.
+A card keeps its last alignment answer while it checks again or after a failed check, and says how old it is.
+Hover a camera in the sidebar for a short summary of its card.
+
 When a camera has drifted, **Correct now** nudges it back from where it is. When it is too far off to correct in
 place, **Re-send to preset** recalls the preset and aligns again. **Compare** opens the
 [compare dialog](#compare-with-the-saved-view).

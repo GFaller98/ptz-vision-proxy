@@ -5022,6 +5022,52 @@
         "summary": "Snapshot"
       }
     },
+    "/api/cameras/{camera_id}/snapshot/last": {
+      "get": {
+        "description": "The last live picture (or, before the first one, the preset's saved view). Never contacts the camera.\n\nX-Picture-Source is `last_live` or `saved_view`; X-Captured-At is when it was taken (Unix seconds).",
+        "operationId": "last_snapshot_api_cameras__camera_id__snapshot_last_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "title": "Camera Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "w",
+            "required": false,
+            "schema": {
+              "default": 1280,
+              "title": "W",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {}
+            },
+            "description": "A JPEG picture"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Last Snapshot"
+      }
+    },
     "/api/captures/{capture_id}": {
       "get": {
         "operationId": "capture_image_api_captures__capture_id__get",

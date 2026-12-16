@@ -24,6 +24,8 @@ export const qk = {
   /** Every picture size of one camera; use for invalidation. */
   snapshots: (id: string) => ['snapshot', id] as const,
   snapshot: (id: string, w: number) => ['snapshot', id, w] as const,
+  /** The server's copy of the last live picture. Its own root: "Refresh picture" never refetches it. */
+  lastSnapshot: (id: string, w: number) => ['last-snapshot', id, w] as const,
   alignment: (id: string) => ['alignment', id] as const,
   presetsAll: ['presets'] as const,
   preset: (id: string) => ['presets', id] as const,

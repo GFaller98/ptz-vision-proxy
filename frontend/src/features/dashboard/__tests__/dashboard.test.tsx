@@ -67,6 +67,48 @@ describe('dashboard', () => {
     expect(screen.queryByText('No picture from the camera')).not.toBeInTheDocument();
   });
 
+  it('keeps the previous alignment result, dimmed, after a failed check', async () => {
+    let call = 0;
+    withCameras([ready()]);
+    server.use(
+      http.get('/api/cameras/:id/alignment', () => {
+        call += 1;
+        return call === 1
+          ? HttpResponse.json(makeMeasured())
+          : HttpResponse.json({ detail: 'Internal Server Error' }, { status: 500 });
+      }),
+    );
+    const { queryClient } = renderApp('/');
+    const front = await tile('Front gate');
+    expect(await within(front).findByText('On target')).toBeInTheDocument();
+
+    await queryClient.refetchQueries({ queryKey: ['alignment', 'cam1'] });
+    expect(await within(front).findByText(/Last check failed/)).toBeInTheDocument();
+    // The previous answer stays instead of an error panel.
+    expect(within(front).getByText('On target')).toBeInTheDocument();
+    expect(within(front).queryByText('Couldn’t check alignment')).not.toBeInTheDocument();
+  });
+
+  it('summarises a camera in a hover card on its sidebar entry', async () => {
+    withCameras([ready()]);
+    renderApp('/');
+    await tile('Front gate');
+    // The status dot names the tone before the camera name.
+    const sidebarLink = await screen.findByRole('link', { name: /^On target\s*Front gate$/ });
+    await userEvent.hover(sidebarLink);
+    const content = await waitFor(
+      () => {
+        const element = document.querySelector<HTMLElement>('[data-slot="hover-card-content"]');
+        expect(element).not.toBeNull();
+        return element as HTMLElement;
+      },
+      { timeout: 2000 },
+    );
+    expect(within(content).getByText('1/1 presets ready')).toBeInTheDocument();
+    expect(within(content).getByText('Calibrated')).toBeInTheDocument();
+    expect(within(content).getByText(/On target/, { selector: 'p' })).toBeInTheDocument();
+  });
+
   it('does not ask for alignment when no preset has a saved view', async () => {
     const { alignmentCalls } = withCameras([
       makeCamera({ id: 'cam1', name: 'Front gate', presets: [], presets_total: 0, presets_ready: 0 }),
